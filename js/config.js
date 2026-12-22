@@ -100,6 +100,13 @@
       desc: '高尔夫异形杆：辅助线与袋口黏滞最强，适合把每一杆都送到袋口；旋转较弱。',
       colors: { butt: '#1d3b2c', wrap: '#0b1711', shaft: '#d7d9d4', accent: '#b7c4a4', tip: '#4a78a6' },
       pattern: 'carbon'
+    },
+    {
+      id: 'dragon', name: '神龙球杆', en: 'DRAGON SOVEREIGN', price: 8000, starsRequired: 36,
+      power: 1.26, spin: 1.24, aim: 1.32, role: '传奇型', shape: 'dragon',
+      desc: '传奇神龙异形杆：乌金流光杆身盘绕银雕青龙，力量、旋转与辅助线全面拔尖。',
+      colors: { butt: '#1a1d20', wrap: '#0e1113', shaft: '#24221b', accent: '#f2c75c', tip: '#4a85c2' },
+      pattern: 'gold'
     }
   ];
 
@@ -121,11 +128,23 @@
     rod:      { profile: 'rod',     joint: 'none',   wrapStyle: 'rings',   accentShape: 'none',    tipRing: false },
     pistol:   { profile: 'pistol',  joint: 'none',   wrapStyle: 'knurl',   accentShape: 'chevron', tipRing: false },
     wand:     { profile: 'wand',    joint: 'none',   wrapStyle: 'leather', accentShape: 'star',    tipRing: false },
-    golf:     { profile: 'golf',    joint: 'none',   wrapStyle: 'knurl',   accentShape: 'none',    tipRing: false }
+    golf:     { profile: 'golf',    joint: 'none',   wrapStyle: 'knurl',   accentShape: 'none',    tipRing: false },
+    dragon:   { profile: 'dragon',  joint: 'none',   wrapStyle: 'leather', accentShape: 'star',    tipRing: false }
   };
   for (var vi = 0; vi < CUES.length; vi++) {
     CUES[vi].visual = CUE_VISUALS[CUES[vi].id] || CUE_VISUALS.oak;
   }
+
+  var EMOTES = [
+    { id: 'like',     name: '佩服点赞', en: 'BRAVO',    icon: '👏', caption: '太秀了！',   kind: 'bubble', price: 0,    tier: '初始免费', desc: '鼓掌星光气泡，为好球喝彩。' },
+    { id: 'sad',      name: '沮丧失误', en: 'OOPS',     icon: '😭', caption: '完蛋了…',   kind: 'bubble', price: 0,    tier: '初始免费', desc: '垮脸掉泪气泡，表达遗憾失误。' },
+    { id: 'tsundere', name: '傲娇哼',   en: 'HMPH',     icon: '😤', caption: '让你一杆',   kind: 'bubble', price: 100,  tier: '入门',     desc: '仰头冒气动效，傲娇不服输。' },
+    { id: 'taunt',    name: '邪魅挑衅', en: 'SMIRK',    icon: '😏', caption: '就这？',     kind: 'bubble', price: 150,  tier: '入门',     desc: '金边闪光挑衅，气势先压一头。' },
+    { id: 'flower',   name: '递送鲜花', en: 'ROSE',     icon: '🌹', caption: '漂亮！',     kind: 'throw',  price: 300,  tier: '互动',     desc: '抛物线飞向对方头像，绽放花瓣光晕。' },
+    { id: 'egg',      name: '扔臭鸡蛋', en: 'EGG',      icon: '🥚', caption: '接招！',     kind: 'throw',  price: 400,  tier: '互动',     desc: '飞掷命中对方头像，蛋液溅射并微颤。' },
+    { id: 'tomato',   name: '爆汁番茄', en: 'TOMATO',   icon: '🍅', caption: '手滑了吧',   kind: 'throw',  price: 600,  tier: '稀有',     desc: '旋转飞掷爆汁溅射，欢乐整蛊名场面。' },
+    { id: 'crown',    name: '冠军皇冠', en: 'CROWN',    icon: '👑', caption: '神乎其技！', kind: 'throw',  price: 1000, tier: '至尊',     desc: '金色流光拖尾飞掷，头像加冕礼花。' }
+  ];
 
   Pool.CONFIG = {
     table: { width: W, height: H, ballRadius: R, pocketRadius: PR, railWidth: 0.095 },
@@ -140,9 +159,10 @@
       slidingDecel: 2.6,
       spinDecay: 1.9,
       substep: 1 / 600,
-      stopSpeed: 0.012
+      stopSpeed: 0.005
     },
     cues: CUES,
+    emotes: EMOTES,
     // 关卡首通直接奖励的球杆（不占用金币/星星购买）
     levelRewardCues: {
       l4: 'maple',
@@ -152,8 +172,8 @@
     // 金币经济：只用于游戏内购买球杆，不接任何支付/广告/红包。
     // 负数表示扣除；金币下限 minCoins，永不为负。
     economy: {
-      matchWin:  { easy: 80,  normal: 140, hard: 240 }, // AI 对局胜利
-      matchLoss: { easy: 30,  normal: 45,  hard: 70  }, // AI 对局失败（扣）
+      matchWin:  { easy: 80,  normal: 140, hard: 240, legend: 400 }, // AI 对局胜利
+      matchLoss: { easy: 30,  normal: 45,  hard: 70,  legend: 100 }, // AI 对局失败（扣）
       pvpWin: 60,                                       // 本地双人：胜者 +，败者不扣
       levelWinRepeatRate: 0.30,                          // 关卡重复通关 = rewardCoins × 0.30
       levelLoss: 40,                                     // 关卡失败（扣）

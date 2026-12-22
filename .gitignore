@@ -2,10 +2,7 @@ node_modules/
 dist/
 tests/*.png
 tests/*.jpg
-tests/_*
-.frames/
-.workbuddy/
+tests/final/
+__pycache__/
 *.key
 *.pem
-Thumbs.db
-.DS_Store

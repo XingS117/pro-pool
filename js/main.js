@@ -25,30 +25,45 @@
   var aimLocked = false;
   var touchAiming = false;
   var touchCharging = false;
+  var canvasPointer = null, chargeOwner = null;
   var shootButton = null;
   var isTouchDevice = false;
   var orientationPaused = false;
   var portraitOverride = false;
   var portraitHintShown = false;
   var initialized = false;
+  var shopTab = 'cues';
+  var chatOpen = false;
+  var chatInputFocused = false;
+  var pendingResizeAfterChat = false;
+  var chatPendingUnlockId = null;
+  var chatHistory = [];
+  var chatUnread = false;
+  var chatBubbleTimers = [null, null];
+  var chatLastSendAt = 0;
+  var chatLastThrowAt = 0;
+  var lastTurnPlayer = null;
 
   /* ---------------------------------- 存档 ---------------------------------- */
   function defaultSave() {
     return {
       version: 1, coins: 0, stars: {}, cleared: {},
       ownedCues: ['oak'], equipped: 'oak',
-      settings: { guide: true, sound: true },
+      unlockedEmotes: ['like', 'sad'],
+      settings: { guide: true, sound: true, chatMuted: false },
       record: { wins: 0, losses: 0, matches: 0 },
       createdAt: Date.now()
     };
   }
-  function loadSave() {
+  function loadSave(existingOnly) {
     var base = defaultSave();
     try {
       var raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          if (parsed.createdAt) base.createdAt = parsed.createdAt;
+          if (Array.isArray(parsed.onlineResults)) base.onlineResults = parsed.onlineResults.slice(-16);
           if (typeof parsed.coins === 'number') base.coins = parsed.coins;
           if (parsed.stars && typeof parsed.stars === 'object') base.stars = parsed.stars;
           if (parsed.cleared && typeof parsed.cleared === 'object') base.cleared = parsed.cleared;
@@ -57,25 +72,63 @@
             if (base.ownedCues.indexOf('oak') < 0) base.ownedCues.unshift('oak');
           }
           if (parsed.equipped && base.ownedCues.indexOf(parsed.equipped) >= 0) base.equipped = parsed.equipped;
+          if (Array.isArray(parsed.unlockedEmotes)) {
+            base.unlockedEmotes = parsed.unlockedEmotes.filter(function (id) { return !!findEmote(id); });
+          }
+          if (base.unlockedEmotes.indexOf('like') < 0) base.unlockedEmotes.unshift('like');
+          if (base.unlockedEmotes.indexOf('sad') < 0) base.unlockedEmotes.push('sad');
           if (parsed.settings) {
             base.settings.guide = parsed.settings.guide !== false;
             base.settings.sound = parsed.settings.sound !== false;
+            base.settings.chatMuted = parsed.settings.chatMuted === true;
           }
           if (parsed.record) {
             base.record.wins = parsed.record.wins || 0;
             base.record.losses = parsed.record.losses || 0;
             base.record.matches = parsed.record.matches || 0;
           }
+          return base;
         }
       }
     } catch (e) { /* 首次运行 / 隐私模式 */ }
-    return base;
+    return existingOnly ? null : base;
+  }
+  // 保留 save 对象身份。结算、购买和偏好变更都在锁内读取最新存档后计算，
+  // 不能在写入时才合并旧余额；两个标签同时首通也只能有一次首通奖励。
+  function syncSave() {
+    var latest = loadSave(true);
+    if (!latest) return;
+    Object.assign(save, latest);
+    if (audio && audio.enabled !== save.settings.sound) {
+      audio.setEnabled(save.settings.sound); applySoundUI();
+    }
+    if (game && (!game.level || game.level.allowGuide !== false)) {
+      game.guideEnabled = save.settings.guide;
+      updateGuideButton(game.guideEnabled);
+    }
+    if (game && game.phase === 'menu') game.cue = findCue(save.equipped);
+  }
+  function withSave(fn) {
+    var entered = false;
+    function update() { entered = true; syncSave(); return fn(); }
+    // 不支持 Web Locks 或浏览器禁止获取锁时仍允许离线游玩。业务回调不可重试。
+    function fallback(err) { if (entered) throw err; return update(); }
+    try {
+      if (!navigator.locks) return update();
+      return navigator.locks.request(SAVE_KEY, update).catch(fallback);
+    } catch (err) { return fallback(err); }
   }
   function persistSave(s) {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); }
+    catch (e) { showToast({ text: '无法保存进度，请检查浏览器存储空间或隐私设置', type: 'foul' }); }
   }
   function findCue(id) {
     for (var i = 0; i < C.cues.length; i++) if (C.cues[i].id === id) return C.cues[i];
+    return null;
+  }
+  function findEmote(id) {
+    var list = C.emotes || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
 
@@ -87,6 +140,7 @@
     audio = new Pool.Audio();
     audio.enabled = save.settings.sound !== false;
     isTouchDevice = detectTouchDevice();
+    if (isTouchDevice) $('spin-hint').textContent = '关闭面板后拖动球桌瞄准 · 按住蓄力，松手出杆';
     document.body.classList.toggle('touch-device', isTouchDevice);
 
     var canvas = $('game-canvas');
@@ -108,11 +162,15 @@
         audio: audio,
         save: save,
         persist: persistSave,
-        onLocalShot: function (p) { onOnlineShot(p); },
+        withSave: withSave,
+        onLocalShot: onOnlineShot,
         onStateSettled: function (s) { onOnlineSettled(s); },
-        onGroupAssigned: function (g) { onOnlineGroupAssigned(g); },
-        onCuePlaced: function (p) { if (online.active && Pool.Net) Pool.Net.cuePlaced(p); },
-        onGameOver: function (r) { if (online.active && Pool.Net) Pool.Net.gameResult(r); },
+        onCuePlaced: function (p) {
+          if (game.mode !== 'online' || !online.active) return;
+          p.snapshot = game.exportState();
+          if (!Pool.Net.cuePlaced(stamp(p))) recoverConnection();
+        },
+        onGameOver: onOnlineSettled,
         onPauseChange: function (p) { if (online.active && Pool.Net) Pool.Net.pauseState(p); },
         // 超时由服务器权威判定并广播 turn_timeout；本地只标记避免重复换手
       });
@@ -124,8 +182,19 @@
 
     bindGameEvents();
     bindUI();
+    window.addEventListener('storage', function (e) {
+      if (e.key !== SAVE_KEY || !e.newValue) return;
+      syncSave();
+      game.emit('save', save);
+      if (game.phase === 'menu') refreshMenu();
+      else refreshHud();
+    });
     // 调试/自动化钩子（不影响正常游玩）
     window.__PROPOOL__ = { game: game, renderer: renderer, audio: audio, save: save };
+    var heroBg = $('menu-hero-bg');
+    if (heroBg && Pool.ASSETS && Pool.ASSETS.heroBg) {
+      heroBg.style.backgroundImage = 'url("' + Pool.ASSETS.heroBg + '")';
+    }
     refreshMenu();
     applySoundUI();
     syncCueStyle(game.cue);
@@ -135,9 +204,11 @@
     requestAnimationFrame(loop);
     observeHudInsets();
     window.addEventListener('resize', function () {
+      if (chatInputFocused) { pendingResizeAfterChat = true; return; }
       syncBodyState();
       applyRendererInsets();
       if (renderer && renderer.resize) renderer.resize();
+      repositionChatBubbles();
     });
     window.addEventListener('orientationchange', function () {
       setTimeout(function () {
@@ -147,9 +218,92 @@
       }, 180);
     });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden && game && game.phase !== 'menu' && game.phase !== 'over' && !game.paused) {
+      if (document.hidden && game && game.phase !== 'menu' && game.phase !== 'over' && !game.paused && !game._onlinePaused) {
         openPause();
       }
+    });
+    initBackExitGuard();
+  }
+
+  var backGuardArmed = false;
+  var allowingPageExit = false;
+  var exitConfirmPausedLocal = false;
+  function armBackGuard() {
+    if (backGuardArmed || allowingPageExit) return;
+    try {
+      if (window.history && history.pushState) {
+        history.pushState({ poolGuard: true }, '');
+        backGuardArmed = true;
+      }
+    } catch (e) {}
+  }
+  function closeExitConfirm(resumeIfLocal) {
+    closeScreen('exit-confirm');
+    if (resumeIfLocal && exitConfirmPausedLocal && game && game.paused && game.mode !== 'online') {
+      game.resume();
+    }
+    exitConfirmPausedLocal = false;
+  }
+  function initBackExitGuard() {
+    window.addEventListener('popstate', function () {
+      if (allowingPageExit) {
+        // 没有上一份文档时 back() 只会移除保护条目。
+        allowingPageExit = backGuardArmed = false;
+        showMenu();
+        return;
+      }
+      backGuardArmed = false;
+      if (game && game.phase !== 'menu' && game.phase !== 'over') {
+        armBackGuard();
+        if (!currentScreen('exit-confirm')) {
+          if (game.mode !== 'online' && !game.paused) {
+            game.pause();
+            exitConfirmPausedLocal = true;
+          }
+          showScreen('exit-confirm', true);
+        }
+        return;
+      }
+      var activeScr = document.querySelector('#screens .screen.active');
+      if (activeScr && activeScr.id !== 'screen-menu') {
+        showMenu();
+      }
+    });
+    window.addEventListener('beforeunload', function (e) {
+      if (!allowingPageExit && game && game.phase !== 'menu' && game.phase !== 'over') {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+    var stay = $('btn-exit-stay'), stayX = $('btn-exit-stay-x'), toMenu = $('btn-exit-menu'), leavePage = $('btn-exit-leave');
+    if (stay) stay.addEventListener('click', function () {
+      if (audio) audio.ui();
+      closeExitConfirm(true);
+      armBackGuard();
+    });
+    if (stayX) stayX.addEventListener('click', function () {
+      if (audio) audio.ui();
+      closeExitConfirm(true);
+      armBackGuard();
+    });
+    if (toMenu) toMenu.addEventListener('click', function () {
+      if (audio) audio.ui();
+      closeExitConfirm(false);
+      showMenu();
+    });
+    if (leavePage) leavePage.addEventListener('click', function () {
+      closeExitConfirm(false);
+      if (!window.history || history.length <= (backGuardArmed ? 2 : 1)) {
+        if (Pool.Net) Pool.Net.leave();
+        showMenu();
+        return;
+      }
+      allowingPageExit = true;
+      if (window.Pool && Pool.Net) { try { Pool.Net.leave(); } catch (e) {} }
+      try {
+        if (backGuardArmed && window.history && history.length > 2) history.go(-2);
+        else history.back();
+      } catch (e) { allowingPageExit = false; showMenu(); }
     });
   }
 
@@ -175,6 +329,9 @@
     document.body.classList.toggle('portrait-play', portrait);
     // 双人本地对战：给 body 一个类，CSS 不必依赖 :has()（旧内核不支持会整段失效）
     document.body.classList.toggle('mode-pvp', !!(game && game.mode === 'pvp' && inGame));
+    var isOnlineNow = !!(game && game.mode === 'online' && inGame);
+    document.body.classList.toggle('mode-online', isOnlineNow);
+    if (!isOnlineNow && chatOpen) closeChatPanel();
     document.body.classList.remove('orientation-blocked');
     if (portrait && !portraitHintShown) {
       portraitHintShown = true;
@@ -258,8 +415,19 @@
       var band = $('hud-side-right');
       if (band) {
         var br = band.getBoundingClientRect();
-        root.setProperty('--band-top', br.top.toFixed(1) + 'px');
-        root.setProperty('--band-bottom', br.bottom.toFixed(1) + 'px');
+        var spinEl = $('btn-spin');
+        var pwrEl = $('power-block');
+        var sr = spinEl ? spinEl.getBoundingClientRect() : null;
+        var pr = pwrEl ? pwrEl.getBoundingClientRect() : null;
+        var bandTop = (sr && sr.height > 0) ? sr.top : br.top;
+        var bandBottom = (pr && pr.height > 0) ? pr.bottom : br.bottom;
+        root.setProperty('--band-top', bandTop.toFixed(1) + 'px');
+        root.setProperty('--band-bottom', bandBottom.toFixed(1) + 'px');
+      }
+      var hudTop = document.querySelector('.hud-top');
+      if (hudTop) {
+        var hr = hudTop.getBoundingClientRect();
+        if (hr.bottom > 0) root.setProperty('--hud-top-bottom', hr.bottom.toFixed(1) + 'px');
       }
     } catch (e) { /* ignore */ }
   }
@@ -297,8 +465,33 @@
   /* 声明式事件 → 命令分发：DOM 只写 data-action，控制器不持有 DOM 引用 */
   var commandMap = {};
 command('online', function () {
-  var inp = document.getElementById('online-code'); if (inp) inp.value = '';
-  showScreen('online'); refreshOnlineUI();
+  var openOnlineScreen = function (errMsg) {
+    var inp = document.getElementById('online-code'); if (inp) inp.value = '';
+    showScreen('online'); refreshOnlineUI();
+    if (errMsg) setOnlineStatus(errMsg, 'err');
+  };
+  if (online.active && game && game.mode === 'online' && game.phase !== 'over') {
+    hideAllScreens();
+    return;
+  }
+  var finder = window.Pool && Pool.Net && Pool.Net.findRejoinSession;
+  if (!finder) { openOnlineScreen(); return; }
+  finder().then(function (sess) {
+    if (!sess || !sess.code || !sess.seatCode) { openOnlineScreen(); return; }
+    showToast({ text: '检测到未结束的对局，正在重连房间 ' + sess.code + '…', type: 'info' });
+    Pool.Net.rejoin(sess.code, sess.seatCode).then(function (res) {
+      if (res && res.type === 'room_joined') {
+        online.mySeat = typeof res.seat === 'number' ? res.seat : (typeof sess.seat === 'number' ? sess.seat : -1);
+        online.active = true; online.roomClosed = false; online.waiting = false;
+        return;
+      }
+      if (Pool.Net.clearSavedSession) Pool.Net.clearSavedSession(sess.seatCode);
+      openOnlineScreen(res && res.code === 'NO_ROOM' ? '原对局已结束，可创建或加入新房间' : '原房间已失效，可创建或加入新房间');
+    }).catch(function () {
+      if (Pool.Net.clearSavedSession) Pool.Net.clearSavedSession(sess.seatCode);
+      openOnlineScreen('重连失败，可创建或加入新房间');
+    });
+  });
 });
   function command(name, fn) { commandMap[name] = fn; }
   function runCommand(name, el) {
@@ -365,11 +558,9 @@ command('online', function () {
     game.on('toast', function (t) {
       if (game && game.mode === 'online' && online.active && t && typeof t.text === 'string') {
         var txt = t.text;
-        // 自由球 toast 在换手前 emit，归属是 1 - activePlayer；
-        // 轮到 toast 在换手后 emit，归属是 activePlayer。
-        var freeWho = ((1 - game.activePlayer) === online.mySeat) ? '你' : '对手';
-        var turnWho = (game.activePlayer === online.mySeat) ? '你' : '对手';
-        // 显示层按本机视角校正：两端 activePlayer 已同步，避免 Game 层结算时序差异导致双方都显示“对手”
+        var hasTarget = (typeof t.targetSeat === 'number');
+        var freeWho = ((hasTarget ? t.targetSeat : (1 - game.activePlayer)) === online.mySeat) ? '你' : '对手';
+        var turnWho = ((hasTarget ? t.targetSeat : game.activePlayer) === online.mySeat) ? '你' : '对手';
         if (txt.indexOf('轮到 ') >= 0) txt = txt.replace(/轮到 (?:你|对手)/, '轮到 ' + turnWho);
         if (txt.indexOf('自由球') >= 0) txt = txt.replace(/(?:你|对手)自由球/, freeWho + '自由球');
         showToast({ text: txt, type: t.type });
@@ -435,6 +626,8 @@ command('online', function () {
         img.src = ENDPOINT + q;
       } catch (e) { /* 静默 */ }
     }
+    // 供在线房间、聊天、表情等模块复用；仍只在官方域名发送。
+    try { (window.Pool = window.Pool || {}).track = send; } catch (e) {}
 
     // 每局只报一次「开球」：收到 started 后，第一次出杆即为开球
     var awaitingBreak = false;
@@ -475,15 +668,20 @@ command('online', function () {
     command('levels', function () { refreshLevels(); showScreen('levels'); });
     command('menu', function () { showMenu(); });
     command('rematch', function () {
-  if (game && game.mode === 'online' && online.active && Pool.Net) {
-    Pool.Net.rematch();
-    showToast({ text: '已请求再来一局 · 等待对方同意开始', type: 'info' });
-    var box = $('result-actions');
-    if (box) box.innerHTML = '<div class="rematch-wait">等待对方同意开始…</div>' + resultButton('返回主菜单', 'menu', false);
-    return;
-  }
-  startMatch(game.mode === 'level' ? 'ai' : game.mode, game.difficulty);
-});
+      if (game && game.mode === 'online') {
+        if (!online.active || online.roomClosed || !Pool.Net) {
+          showOpponentLeftConfirm('对方已退出房间，无法继续再来一局。');
+          return;
+        }
+        online.rematchRequested = true;
+        Pool.Net.rematch();
+        showToast({ text: '已请求再来一局 · 等待对方同意开始', type: 'info' });
+        var box = $('result-actions');
+        if (box) box.innerHTML = '<div class="rematch-wait">等待对方同意开始…</div>' + resultButton('返回主菜单', 'menu', false);
+        return;
+      }
+      startMatch(game.mode === 'level' ? 'ai' : game.mode, game.difficulty);
+    });
     command('restart', function () { restartGame(); });
     command('quit', function () { showMenu(); });
     command('resume', function () { resumeGame(); });
@@ -493,10 +691,37 @@ command('online', function () {
 
   function bindUI() {
     registerCommands();
-    // 首次交互解锁音频
-    document.addEventListener('pointerdown', function () {
-      if (audio && save.settings.sound !== false) audio.unlock();
-    }, { once: true });
+    // 手机端手指按压与划过按钮实时交互动效
+    var _activeTouchBtn = null;
+    var TOUCH_BTN_SEL = '.menu-btn, .menu-sub-actions button, .btn-primary, .btn-ghost, .back-btn, .online-back, .icon-btn, .difficulty-card, .level-card:not(.locked), .angle-step, #btn-touch-shoot, .spin-presets button, .online-primary, .showcase-edit, #online-join-btn, .pause-resume-btn';
+    function setTouchHover(el) {
+      if (_activeTouchBtn === el) return;
+      if (_activeTouchBtn) _activeTouchBtn.classList.remove('is-touch-active');
+      _activeTouchBtn = el || null;
+      if (_activeTouchBtn) _activeTouchBtn.classList.add('is-touch-active');
+    }
+    document.addEventListener('touchstart', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest(TOUCH_BTN_SEL) : null;
+      if (t) setTouchHover(t);
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!e.touches || !e.touches[0]) return;
+      var el = document.elementFromPoint(e.touches[0].clientX, e.touches[0].clientY);
+      var t = el && el.closest ? el.closest(TOUCH_BTN_SEL) : null;
+      setTouchHover(t);
+    }, { passive: true });
+    document.addEventListener('touchend', function () { setTouchHover(null); }, { passive: true });
+    document.addEventListener('touchcancel', function () { setTouchHover(null); }, { passive: true });
+    // 手机端浏览器（尤其 iOS Safari/X5）需要 touchend/click 解锁且切后台可能中断，持续监听直到处于 running
+    function ensureAudioUnlocked() {
+      if (audio && save.settings.sound !== false && (!audio.ctx || audio.ctx.state !== 'running')) audio.unlock();
+    }
+    ['pointerdown', 'touchend', 'click', 'keydown'].forEach(function (evName) {
+      document.addEventListener(evName, ensureAudioUnlocked, { passive: true });
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) ensureAudioUnlocked();
+    });
 
     document.addEventListener('click', function (e) {
       var actionEl = e.target.closest('[data-action]');
@@ -516,8 +741,28 @@ command('online', function () {
       }
       var shopBtn = e.target.closest('[data-cue-action]');
       if (shopBtn) {
-        handleCueAction(shopBtn.getAttribute('data-cue-id'), shopBtn.getAttribute('data-cue-action'));
+        withSave(function () { handleCueAction(shopBtn.getAttribute('data-cue-id'), shopBtn.getAttribute('data-cue-action')); });
         return;
+      }
+      var shopTabBtn = e.target.closest('[data-shop-tab]');
+      if (shopTabBtn) {
+        shopTab = shopTabBtn.getAttribute('data-shop-tab') === 'emotes' ? 'emotes' : 'cues';
+        refreshShop();
+        if (audio) audio.ui();
+        return;
+      }
+      var emoteBuyBtn = e.target.closest('[data-emote-shop-buy]');
+      if (emoteBuyBtn && game && game.buyEmote) {
+        withSave(function () {
+          if (game.buyEmote(emoteBuyBtn.getAttribute('data-emote-shop-buy'))) {
+            refreshShop(); refreshMenu(); refreshHud(); renderChatEmotes();
+          }
+        });
+        return;
+      }
+      if (chatOpen) {
+        var inChatPanel = e.target.closest('#chat-panel, #btn-chat, #avatar-0');
+        if (!inChatPanel) closeChatPanel();
       }
       var levelCard = e.target.closest('[data-level-id]');
       if (levelCard && !levelCard.classList.contains('locked')) {
@@ -527,13 +772,13 @@ command('online', function () {
 
     $('btn-start-solo').addEventListener('click', function () { startMatch('ai', selectedDifficulty); });
     $('btn-guide').addEventListener('click', function () {
-      var on = game.toggleGuide();
-      updateGuideButton(on);
+      withSave(function () { game.toggleGuide(); });
       if (audio) audio.ui();
     });
     $('btn-sound').addEventListener('click', toggleSound);
     $('btn-pause').addEventListener('click', function () { openPause(); });
     $('btn-spin').addEventListener('click', function () { toggleSpinPanel(); });
+    bindChatUI();
     initOnline();
     $('spin-close').addEventListener('click', function () { closeSpinPanel(); });
 
@@ -548,15 +793,16 @@ command('online', function () {
       if (!canHumanAct()) return;
       openSpinPanel();
     });
-    canvas.addEventListener('pointerup', function () { onCanvasUp(); });
-    canvas.addEventListener('pointercancel', function () {
-      touchAiming = false;
-      if (game && game.cueDragging) game.endCueDrag();
-      if (game && game.charging) game.cancelCharge();
-    });
-    document.addEventListener('pointerup', function () { onCanvasUp(); });
+    document.addEventListener('pointerup', onCanvasUp);
+    document.addEventListener('pointercancel', onCanvasUp);
     window.addEventListener('blur', function () {
-      if (game) { if (game.charging) game.cancelCharge(); game.setFineAim(false); }
+      canvasPointer = chargeOwner = null;
+      touchAiming = false;
+      if (game) {
+        if (game.cueDragging) game.endCueDrag();
+        if (game.charging) game.cancelCharge();
+        game.setFineAim(false);
+      }
     });
 
     window.addEventListener('keydown', onKeyDown);
@@ -747,10 +993,13 @@ function bindPowerTrack() {
       var tr = track.getBoundingClientRect();
       travel = Math.max(80, (tr.height || 160) * 0.82);
       try { hit.setPointerCapture(e.pointerId); } catch (err) {}
-      if (game.beginCharge()) applyPower(Math.max(startPower, 0.015));
+      if (game.beginCharge()) {
+        chargeOwner = 'track';
+        applyPower(Math.max(startPower, 0.015));
+      } else dragId = null;
     });
     hit.addEventListener("pointermove", function (e) {
-      if (dragId === null || e.pointerId !== dragId) return;
+      if (dragId === null || e.pointerId !== dragId || chargeOwner !== 'track') return;
       e.preventDefault(); e.stopPropagation();
       lastY = e.clientY;
       applyPower(powerFromY(lastY));
@@ -758,6 +1007,8 @@ function bindPowerTrack() {
     function finish(e) {
       if (dragId === null || (e && e.pointerId !== dragId)) return;
       if (e) { e.preventDefault(); e.stopPropagation(); if (typeof e.clientY === "number") lastY = e.clientY; }
+      if (chargeOwner !== 'track') { dragId = null; return; }
+      chargeOwner = null;
       // 松开前再按最后一次位置计算一次，避免快速滑动时 pointermove 丢失
       if (game.charging) applyPower(powerFromY(lastY));
       dragId = null;
@@ -772,8 +1023,8 @@ function bindPowerTrack() {
     }
     hit.addEventListener("pointerup", finish);
     hit.addEventListener("pointercancel", function (e) {
-      if (dragId === null) return;
-      dragId = null;
+      if (e.pointerId !== dragId || chargeOwner !== 'track') return;
+      chargeOwner = dragId = null;
       if (game.charging && typeof game.cancelCharge === "function") game.cancelCharge();
       updatePowerUI(game.getState());
     });
@@ -797,7 +1048,7 @@ function bindPowerTrack() {
       strip.classList.add('is-dragging');
       try { strip.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     });
-    strip.addEventListener('pointermove', function (e) {
+    window.addEventListener('pointermove', function (e) {
       if (dragId === null || e.pointerId !== dragId) return;
       e.preventDefault(); e.stopPropagation();
       var dx = e.clientX - lastX;
@@ -813,8 +1064,8 @@ function bindPowerTrack() {
       strip.classList.remove('is-dragging');
       updateAngleUI(game.getState());
     }
-    strip.addEventListener('pointerup', finish);
-    strip.addEventListener('pointercancel', finish);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   }
 
   function bindTouchShoot() {
@@ -827,12 +1078,14 @@ function bindPowerTrack() {
       if (audio) audio.unlock();
       if (!game.beginCharge()) return;
       touchCharging = true;
+      chargeOwner = e.pointerId;
       btn.classList.add('is-charging');
       try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       updatePowerUI(game.getState());
     }
     function end(e) {
-      if (!touchCharging) return;
+      if (!touchCharging || e.pointerId !== chargeOwner) return;
+      chargeOwner = null;
       if (e) e.preventDefault();
       touchCharging = false;
       btn.classList.remove('is-charging');
@@ -846,6 +1099,8 @@ function bindPowerTrack() {
     btn.addEventListener('pointerdown', start);
     btn.addEventListener('pointerup', end);
     btn.addEventListener('pointercancel', function (e) {
+      if (!touchCharging || e.pointerId !== chargeOwner) return;
+      chargeOwner = null;
       if (e) e.preventDefault();
       touchCharging = false;
       btn.classList.remove('is-charging');
@@ -857,11 +1112,12 @@ function bindPowerTrack() {
 
   function updateTouchShootState(s) {
     if (!shootButton || !s) return;
+    if (!s.charging) chargeOwner = null;
     if (!s.charging && touchCharging) {
       touchCharging = false;
       shootButton.classList.remove('is-charging');
     }
-    var ready = s.phase === 'aim' && !s.paused && !s.isAI && !s.ballInHand && !s.cueDragging;
+    var ready = s.phase === 'aim' && !s.paused && game.isHumanTurn() && !s.ballInHand && !s.cueDragging;
     shootButton.classList.toggle('is-ready', !!ready);
     shootButton.classList.toggle('is-disabled', !ready && !s.charging);
     shootButton.setAttribute('aria-disabled', ready ? 'false' : 'true');
@@ -912,6 +1168,7 @@ function bindPowerTrack() {
     btn.classList.toggle('is-on', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.title = on ? '退出全屏 (F)' : '全屏 (F)';
+    document.body.classList.toggle('is-fullscreen', on);
   }
 
   function enterPortraitPlay() {
@@ -931,7 +1188,7 @@ function bindPowerTrack() {
   function attemptLandscape() {
     var root = document.documentElement;
     var p = null;
-    try { p = root.requestFullscreen ? root.requestFullscreen() : null; } catch (e) { p = null; }
+    try { p = root.requestFullscreen ? root.requestFullscreen() : (root.webkitRequestFullscreen ? root.webkitRequestFullscreen() : null); } catch (e) { p = null; }
     var lock = function () {
       try {
         if (screen.orientation && screen.orientation.lock) {
@@ -969,6 +1226,7 @@ function bindPowerTrack() {
     if (s.ballInHand || s.ballReAdjust) {
       if (s.ballInHand || cueScreenDist(e) < cueGrabRadius()) {
         if (game.beginCueDrag(p.x, p.y)) {
+          canvasPointer = e.pointerId;
           e.preventDefault();
           return;
         }
@@ -992,6 +1250,9 @@ function bindPowerTrack() {
         }
       } catch (err) { /* ignore */ }
     }
+    // 触屏没有 L 键。选好杆法后再次触碰球台即开始一次新的拖动瞄准。
+    aimLocked = false;
+    canvasPointer = e.pointerId;
     touchAiming = true;
     try { $('game-canvas').setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     game.aimAt(p.x, p.y);
@@ -1011,7 +1272,7 @@ function bindPowerTrack() {
   function canHumanAct() {
     if (!game || !game.world) return false;
     var s = game.getState();
-    return s.phase === 'aim' && !s.paused && !s.isAI && s.mode && !activeOverlay();
+    return s.phase === 'aim' && !s.paused && game.isHumanTurn() && s.mode && !activeOverlay();
   }
 
   /* 母球在屏幕上的像素距离 —— 用于判断“这一下是不是想抓球” */
@@ -1058,7 +1319,9 @@ function bindPowerTrack() {
   }
 
   function onCanvasDown(e) {
-    if (e.button !== 0 || !canHumanAct()) return;
+    if (e.button !== 0) return;
+    if (chatOpen) { closeChatPanel(); return; }
+    if (!canHumanAct() || game.charging || canvasPointer !== null) return;
     if (isTouchEvent(e)) { onTouchCanvasDown(e); return; }
     if (!pointInTable(e)) return;
     var s = game.getState();
@@ -1070,6 +1333,7 @@ function bindPowerTrack() {
     if (s.ballInHand || s.ballReAdjust) {
       if (s.ballInHand || cueScreenDist(e) < cueGrabRadius()) {
         if (game.beginCueDrag(p.x, p.y)) {
+          canvasPointer = e.pointerId;
           e.preventDefault();
           try { $('game-canvas').setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
           return;
@@ -1096,12 +1360,15 @@ function bindPowerTrack() {
     }
 
     if (game.beginCharge()) {
+      chargeOwner = 'canvas'; canvasPointer = e.pointerId;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
       e.preventDefault();
       updatePowerUI(game.getState());
     }
   }
 
   function onCanvasMove(e) {
+    if (chatOpen || chatInputFocused || (canvasPointer !== null && canvasPointer !== e.pointerId)) return;
     if (game && game.cueDragging) {
       var dragP = screenToWorld(e);
       if (dragP) game.dragCueTo(dragP.x, dragP.y);
@@ -1122,35 +1389,45 @@ function bindPowerTrack() {
       return;
     }
     if (game.charging) return;
-    if (!pointInTable(e)) return;
+    var canvas = $('game-canvas');
+    var inTable = pointInTable(e);
+    if (!isTouchDevice && canvas) {
+      canvas.style.cursor = (inTable && game.phase === 'aim' && !activeOverlay() && !game.paused) ? 'crosshair' : 'default';
+    }
+    if (!inTable) return;
     var p = screenToWorld(e);
     if (!p) return;
     game.aimAt(p.x, p.y);
   }
 
-  function onCanvasUp() {
-    if (!game) return;
+  function onCanvasUp(e) {
+    if (!game || canvasPointer !== e.pointerId) return;
+    canvasPointer = null; touchAiming = false;
     if (game.cueDragging) { game.endCueDrag(); return; }
-    touchAiming = false;
-    if (game.charging) {
-      game.releaseShot();
-      aimLocked = false;
-      updatePowerUI(game.getState());
-    }
-    if (touchCharging && !game.charging) {
-      touchCharging = false;
-      if (shootButton) shootButton.classList.remove('is-charging');
-    }
+    if (chargeOwner !== 'canvas' || !game.charging) return;
+    chargeOwner = null;
+    if (e.type === 'pointercancel') game.cancelCharge();
+    else game.releaseShot();
+    aimLocked = false;
+    updatePowerUI(game.getState());
   }
 
   /* ---------------------------------- 键盘 ---------------------------------- */
   function onKeyDown(e) {
     if (e.key === 'Shift' && game) game.setFineAim(true);
-    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
+      if (e.key === 'Escape' && chatOpen && e.target.id === 'chat-input') {
+        e.preventDefault();
+        e.target.blur();
+        closeChatPanel();
+      }
+      return;
+    }
     var key = e.key;
 
     if (key === 'Escape') {
       e.preventDefault();
+      if (chatOpen) { closeChatPanel(); return; }
       if (currentScreen('result')) return;
       if (currentScreen('pause')) { resumeGame(); return; }
       if (currentScreen('difficulty')) { closeScreen('difficulty'); return; }
@@ -1164,7 +1441,12 @@ function bindPowerTrack() {
 
     if (!game || activeOverlay() || game.phase === 'menu' || game.phase === 'over') return;
 
-    if (key === 'g' || key === 'G') { updateGuideButton(game.toggleGuide()); return; }
+    if ((key === 'c' || key === 'C') && game.mode === 'online' && online.active) {
+      e.preventDefault();
+      toggleChatPanel();
+      return;
+    }
+    if (key === 'g' || key === 'G') { withSave(function () { game.toggleGuide(); }); return; }
     if (key === 's' || key === 'S') { toggleSpinPanel(); return; }
     if (key === 'l' || key === 'L') { toggleAimLock(); return; }
 
@@ -1179,13 +1461,14 @@ function bindPowerTrack() {
     if (e.code === 'Space') {
       if (activeOverlay()) return;
       e.preventDefault();
-      if (game.beginCharge()) updatePowerUI(game.getState());
+      if (!e.repeat && game.beginCharge()) { chargeOwner = 'keyboard'; updatePowerUI(game.getState()); }
     }
   }
 
   function onKeyUp(e) {
     if (e.key === 'Shift' && game) game.setFineAim(false);
-    if (e.code === 'Space' && game && game.charging) {
+    if (e.code === 'Space' && game && game.charging && chargeOwner === 'keyboard') {
+      chargeOwner = null;
       e.preventDefault();
       game.releaseShot();
       aimLocked = false;
@@ -1195,7 +1478,24 @@ function bindPowerTrack() {
 
 
   /* ================================ 在线对战 ================================ */
-  var online = { active: false, version: 0, mySeat: -1, waiting: false, opponentConnected: true, reconnectTimer: null, reconnectLeft: 0, forfeited: false, pauseTimer: null, pauseLeft: 0, rematchTimer: null, rematchLeft: 0 };
+  var online = { active: false, version: 0, mySeat: -1, waiting: false, opponentConnected: true, reconnectTimer: null, reconnectLeft: 0, forfeited: false, pauseTimer: null, pauseLeft: 0, rematchTimer: null, rematchLeft: 0, roomClosed: false, rematchRequested: false };
+  function showOpponentLeftConfirm(msg) {
+    stopRematchCountdown();
+    online.rematchRequested = false;
+    online.roomClosed = true;
+    online.active = false;
+    var rk = $('result-kicker'), rt = $('result-title'), rs = $('result-sub'), ra = $('result-actions');
+    var rstars = $('result-stars'), rstats = $('result-stats'), rreward = $('result-reward');
+    if (rk) rk.textContent = 'ROOM CLOSED';
+    if (rt) rt.textContent = '对方已退出房间';
+    if (rs) rs.textContent = msg || '对方已离开当前房间，无法继续再来一局。';
+    if (rstars) rstars.innerHTML = '';
+    if (rstats) { rstats.innerHTML = ''; rstats.classList.add('hidden'); }
+    if (rreward) rreward.classList.add('hidden');
+    if (ra) ra.innerHTML = resultButton('确定，返回主菜单', 'menu', true);
+    showScreen('result');
+    showToast({ text: '对方已退出房间', type: 'info' });
+  }
 
   function setOnlineStatus(text, cls) {
     var el = $('online-status'); if (!el) return;
@@ -1217,64 +1517,136 @@ function bindPowerTrack() {
       setOnlineStatus('正在创建房间…');
       Pool.Net.createRoom().then(function (r) {
         if (r._timeout) return setOnlineStatus('创建超时，请检查服务器', 'err');
-        online.active = true; online.mySeat = r.seat; online.version = 0; online.waiting = true;
+        if (r.type === 'error') return setOnlineStatus(r.message, 'err');
+        online.active = true; online.roomClosed = false; online.mySeat = r.seat; online.version = 0; online.waiting = true;
+        if (window.Pool && Pool.track) Pool.track('room_create');
         refreshOnlineUI(); if (audio) audio.star();
       }).catch(function () { setOnlineStatus('连接失败，请确认服务器已启动', 'err'); });
     });
-    var join = $('online-join-btn');
-    if (join) join.addEventListener('click', function () {
+    function doJoinRoom() {
       var inp = $('online-code'); var code = inp ? inp.value.replace(/[^0-9]/g, '') : '';
       if (code.length !== 4) return setOnlineStatus('请输入 4 位数字房间号', 'err');
+      if (Pool.Net.state && Pool.Net.state.roomCode === code) {
+        return setOnlineStatus('不能加入自己创建的房间', 'err');
+      }
       setOnlineStatus('正在加入房间…');
       Pool.Net.joinRoom(code).then(function (r) {
         if (r.code === 'NO_ROOM') return setOnlineStatus('房间不存在或已失效', 'err');
         if (r.code === 'ROOM_FULL') return setOnlineStatus('房间已满', 'err');
+        if (r.code === 'SELF_JOIN') return setOnlineStatus('不能加入自己创建的房间', 'err');
         if (r._timeout) return setOnlineStatus('加入超时', 'err');
-        online.active = true; online.mySeat = r.seat; online.version = 0; online.waiting = true;
+        if (r.type === 'error') return setOnlineStatus(r.message, 'err');
+        online.active = true; online.roomClosed = false; online.mySeat = r.seat; online.version = 0; online.waiting = true;
+        if (window.Pool && Pool.track) Pool.track('room_join');
         if (inp) inp.value = '';   // 用过的房间号立即清空，避免下次残留
         refreshOnlineUI();
       }).catch(function () { setOnlineStatus('连接失败', 'err'); });
+    }
+    var join = $('online-join-btn');
+    if (join) join.addEventListener('click', doJoinRoom);
+    var codeInput = $('online-code');
+    if (codeInput) codeInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        doJoinRoom();
+      }
+    });
+    var btnRebreak = $('btn-break-rebreak');
+    if (btnRebreak) btnRebreak.addEventListener('click', function () {
+      if (game && game.rebreakFromFoul) game.rebreakFromFoul();
+    });
+    var btnKitchen = $('btn-break-kitchen');
+    if (btnKitchen) btnKitchen.addEventListener('click', function () {
+      if (!game) return;
+      if (game.breakEightChoice) {
+        game.breakEightChoice = false;
+        refreshHud();
+        showToast({ text: '继续击打', type: 'good' });
+        return;
+      }
+      game.breakFoulChoice = false;
+      refreshHud();
+      showToast({ text: '请在开球线后摆放母球', type: 'info' });
     });
     var prb = document.getElementById("pause-resume-btn");
     if (prb) prb.addEventListener("click", function () {
       if (audio) audio.ui();
       if (Pool.Net) Pool.Net.forceResume();
-      // 本地立即恢复（对方也会收到 pause_state false）
-      stopPauseCountdown();
-      var mask = document.getElementById("pause-mask"); if (mask) mask.hidden = true;
-      if (game) game._onlinePaused = false;
-      showToast({ text: "已恢复游戏", type: "good" });
-      refreshHud();
+      // 等服务器解除暂停，避免对方掉线或消息丢失时本机单独走钟。
     });
     var copy = $('online-copy');
     if (copy) copy.addEventListener('click', function () {
       var code = Pool.Net.state.roomCode; if (!code) return;
-      if (navigator.clipboard) navigator.clipboard.writeText(code).then(function () { showToast({ text: '房间号已复制：' + code, type: 'good' }); });
-      else showToast({ text: '房间号：' + code, type: 'info' });
+      var fallbackCopy = function () { showToast({ text: '房间号：' + code, type: 'info' }); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () { showToast({ text: '房间号已复制：' + code, type: 'good' }); }).catch(fallbackCopy);
+      } else { fallbackCopy(); }
     });
+    function syncTurnClock(elapsedMs) {
+      if (!game) return;
+      var ms = Math.max(0, Number(elapsedMs) || 0);
+      game.turnTime = ms / 1000;
+      var dl = Date.now() + Math.max(0, (online.turnMs || 45000) - ms);
+      online.deadlineAt = dl;
+      game.deadlineAt = dl;
+    }
     Pool.Net.on('start', function (m) {
       if (!m.rematch && m.code && Pool.Net.state.roomCode && m.code !== Pool.Net.state.roomCode) return; // 迟到房间 start；rematch 例外
-      if (m.resumed) return;   // 重连恢复走 resume 消息，绝不能重新开局
-      online.active = true; online.version = 0; online.waiting = false;
+      if (m.resumed) return;
+      if (!m.matchId) {
+        showMenu();
+        showToast({ text: '联机服务版本不匹配，请稍后再试', type: 'foul' });
+        return;
+      }
+      online.mySeat = Pool.Net.state.seat;
+      online.matchId = m.matchId; online.turnMs = m.turnMs;
+      online.sending = false; online.beforeShot = online.pending = null; online.opponentConnected = true;
+      if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
+      online.active = true; online.roomClosed = false; online.rematchRequested = false; online.version = 0; online.waiting = false;
+      stopRematchCountdown();
+      stopPauseCountdown();
+      var pmStart = document.getElementById('pause-mask'); if (pmStart) pmStart.hidden = true;
       clearReconnectWait();
+      resetMatchChatState();
       startMatch('online');
       // 关键：把本机座位告诉 Game，isHumanTurn 才能正确锁回合。
       // 双方物理确定性保证 resolveMatchShot 后 activePlayer 自然同步，不手动改回合。
       if (game) {
+        game.onlineMatchId = m.matchId;
+        game._onlinePaused = false;
+        game.paused = false;
         game.onlineSeat = online.mySeat;
         game.activePlayer = m.firstPlayer;   // 仅开局先手由服务器统一指定
-        game.turnTime = (m.elapsed || 0) / 1000; online.deadlineAt = Date.now() + (45000 - (m.elapsed || 0) * 1000);
+        lastTurnPlayer = m.firstPlayer;
+        syncTurnClock(m.elapsed);
       }
       showToast({ text: m.rematch ? '再来一局！' : (m.firstPlayer === online.mySeat ? '你先手，开球！' : '对手先手，请等待'), type: 'good' });
       refreshHud();
     });
+    Pool.Net.on('shot_accepted', function (m) {
+      if (!currentMatch(m) || !online.sending || m.version !== online.version + 1) return;
+      online.version = m.version;
+      online.sending = false;
+      if (online.pending) onOnlineSettled(online.pending);
+    });
     Pool.Net.on('opponent_shot', function (m) {
-      if (!online.active) return;
-      if (!game) return;
-      online.version = Math.max(online.version, m.version || 0);
-      var ok = game.applyRemoteShot(m);
+      if (!currentMatch(m) || m.version < online.version) return;
+      online.version = m.version + 1;
+      online.beforeShot = m.snapshot;
+      if (!game.applyRemoteShot(m)) { recoverConnection(); return; }
+      game._awaitingSync = true;
       refreshHud();
-      if (!ok) showToast({ text: '同步异常：请与对手重开房间', type: 'foul' });
+    });
+    Pool.Net.on('auto_reconnecting', function () {
+      if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
+      game._onlinePaused = true;
+      game.cancelCharge();
+      showToast({ text: '连接中断，正在恢复对局…', type: 'info' });
+    });
+    Pool.Net.on('session_replaced', function () {
+      Pool.Net.suspend();
+      showMenu();
+      showToast({ text: '这局已在其他页面恢复', type: 'info' });
     });
     Pool.Net.on('opponent_disconnected', function () {
       if (!online.active) return;
@@ -1284,47 +1656,64 @@ function bindPowerTrack() {
     });
     Pool.Net.on('opponent_left', function (m) {
       if (!online.active) return;
+      online.roomClosed = true;
+      if (Pool.Net.clearSavedSession && Pool.Net.state && Pool.Net.state.seatCode) Pool.Net.clearSavedSession(Pool.Net.state.seatCode);
       if (game && game.mode === 'online' && game.phase !== 'over') {
         clearReconnectWait();
         // 对方离开/超时：判对方弃权，本机胜，走 pvp 积分
-        game.finishMatch(online.mySeat, m && m.reason === 'timeout' ? '对手重连超时，判负' : '对手退出房间，判负');
+        confirmResult({ winner: online.mySeat, reason: m && m.reason === 'timeout' ? '对手重连超时，判负' : '对手退出房间，判负' });
+      } else if (game && game.mode === 'online' && game.phase === 'over' && online.rematchRequested) {
+        showOpponentLeftConfirm('对方已退出房间，无法继续再来一局。');
       }
       online.active = false;
     });
-    Pool.Net.on("group_assigned", function (g) { showGroupToast(g); });
     Pool.Net.on("cue_placed", function (p) { onCuePlacedRemote(p); });
-    Pool.Net.on("turn_timeout", function (t) {
-      if (!online.active) return;
-      if (!game || game.mode !== "online") return;
-      game.activePlayer = t.seat;
-      game.turnTime = (t.elapsed || 0) / 1000; online.deadlineAt = Date.now() + (45000 - (t.elapsed || 0) * 1000); game._turnTimedOut = false;
-      game.ballInHand = false; game.freeBallSeat = -1; game.ballReAdjust = false;
-      if (audio && audio.turnSwitch) audio.turnSwitch();
-      showToast({ text: "本杆超时 · 自动换手", type: "foul" });
+    Pool.Net.on('turn_timeout', function (t) {
+      if (!currentMatch(t) || t.version < online.version) return;
+      var prev = lastTurnPlayer;
+      if (t.snapshot || online.beforeShot) game.applyState(t.snapshot || online.beforeShot);
+      online.sending = false; online.pending = online.beforeShot = null;
+      online.version = t.version;
+      game._awaitingSync = false;
+      game.activePlayer = lastTurnPlayer = t.seat;
+      syncTurnClock(t.elapsed); game._turnTimedOut = false;
+      game.ballInHand = game.ballReAdjust = game.cueDragging = false;
+      game.freeBallSeat = -1; game.cuePreview = null;
+      game.breakFoulChoice = game.breakEightChoice = game.kitchenOnly = false;
+      game.cancelCharge(); game.resetSpin(); setAimLock(false, true);
+      if (prev !== t.seat && audio && audio.turnSwitch) audio.turnSwitch();
+      showToast({ text: '本杆超时 · 自动换手', type: 'foul' });
       refreshHud();
     });
-    Pool.Net.on("force_resume", function () {
-      if (!online.active) return;
-      if (!game || game.mode !== "online") return;
-      if (game.paused) game.resume();  // 会触发 onPauseChange(false) 广播给对方
-      showToast({ text: "对方恢复了游戏", type: "info" });
+    Pool.Net.on('force_resume', function () {
+      if (online.active) showToast({ text: '对方恢复了游戏', type: 'info' });
     });
-    Pool.Net.on("pause_state", function (p) {
-      if (!game || game.mode !== "online") return;
-      // 服务器只把 pause_state 发给对手座位；收到 paused=true 即表示对方暂停
-      var mask = document.getElementById("pause-mask");
+    function applyPause(p) {
+      if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
+      var mask = $('pause-mask');
+      if (game.paused) {
+        game.paused = false;
+        game.emit('pause', false);
+      }
       if (p.paused) {
-        online.pausedBySeat = 1 - online.mySeat;
-        if (mask) mask.hidden = false;
-        game._onlinePaused = true;
-        startPauseCountdown();
+        game.cancelCharge();
+        if (chatOpen) closeChatPanel();
+        if (p.by === online.mySeat) {
+          game.paused = true;
+          showScreen('pause', true);
+        } else {
+          if (mask) mask.hidden = false;
+          game._onlinePaused = true;
+          startPauseCountdown(p.pauseLeft);
+        }
       } else {
         stopPauseCountdown();
         if (mask) mask.hidden = true;
-        if (!online.reconnectTimer) game._onlinePaused = false;
+        game._onlinePaused = !!online.reconnectTimer;
       }
       refreshHud();
-    });
+    }
+    Pool.Net.on('pause_state', applyPause);
     Pool.Net.on("rematch_pending", function (p) {
       if (!online.active) return;
       if (!game || game.mode !== "online") return;
@@ -1342,85 +1731,134 @@ function bindPowerTrack() {
       if (!online.active) return;
       showToast({ text: "对方取消了再来一局", type: "info" });
     });
-    Pool.Net.on("room_closed", function (m) {
-      if (!online.active) return;
-      stopPauseCountdown();
-      var pm = document.getElementById("pause-mask"); if (pm) pm.hidden = true;
-      if (game && game.mode === "online") {
-        game._onlinePaused = false;
-        if (game.phase !== "over") game.finishMatch(1 - online.mySeat, (m && m.reason) || "房间已断开");
-      }
-      online.active = false;
-      showToast({ text: (m && m.reason) || "房间已断开", type: "foul" });
-    });
-    Pool.Net.on("pause_timeout", function (t) {
-      if (!online.active) return;
-      stopPauseCountdown();
-      var mask = document.getElementById("pause-mask"); if (mask) mask.hidden = true;
-      if (game && game.mode === "online" && game.phase !== "over") {
-        if (game.paused) game.resume();
-        game._onlinePaused = false;
-        game.finishMatch(t.winner, t.reason || "暂停超时");
-      }
+    function currentMatch(m) {
+      return online.active && game.mode === 'online' && game.phase !== 'over' && m.matchId === online.matchId;
+    }
+    function confirmResult(r) {
+      if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
+      if (r.matchId && r.matchId !== online.matchId) return;
+      clearReconnectWait(); stopPauseCountdown();
+      $('pause-mask').hidden = true;
+      online.sending = false; online.pending = online.beforeShot = null;
+      if (r.snapshot) game.applyState(r.snapshot);
+      game.paused = game._onlinePaused = false;
+      game.finishMatch(r.winner, r.reason, true);
+      if (Pool.Net.state.seatCode) Pool.Net.clearSavedSession(Pool.Net.state.seatCode);
       refreshHud();
-    });
-    Pool.Net.on("game_result", function (r) {
+    }
+    Pool.Net.on('room_closed', function (m) {
       if (!online.active) return;
-      if (!game || game.mode !== "online" || game.phase === "over") return;
-      if (r.snapshot && game.applyState) game.applyState(r.snapshot);
-      game.finishMatch(r.winner, r.reason || "对手判定");
-      refreshHud();
-    });
-    Pool.Net.on("state_sync", function (s) {
-      if (!online.active) return;
-      if (!game || game.mode !== "online" || !s.snapshot) return;
-      if (game.phase === "shooting") { game._pendingState = s.snapshot; return; }
-      game.applyState(s.snapshot);
-      refreshHud();
-    });
-    Pool.Net.on("turn_sync", function (t) {
-      if (!online.active) return;
-      if (!game || game.mode !== "online" || game.phase === "over") return;
-      if (typeof t.elapsed === 'number' && game) { game.turnTime = t.elapsed / 1000; online.deadlineAt = Date.now() + (45000 - t.elapsed * 1000); }
-      if (game.activePlayer !== t.seat) {
-        game.activePlayer = t.seat;
-        refreshHud();
+      online.roomClosed = true;
+      if (online.waiting && game.mode !== 'online') {
+        online.active = online.waiting = false;
+        clearRoomUI();
+        setOnlineStatus(m.reason || '房间已关闭，请重新建房', 'err');
+      } else if (game.phase !== 'over') {
+        showMenu();
+        showToast({ text: m.reason || '房间已关闭，本局不计胜负', type: 'info' });
+      } else {
+        showOpponentLeftConfirm(m.reason);
+        Pool.Net.close();
       }
     });
-
-    Pool.Net.on("resume", function (m) {
-      if (!m || m.resumed === false) return;
-      // 重连恢复：不重置局面，直接套用服务器缓存的快照
-      online.active = true; online.waiting = false;
-      online.version = m.turn || 0;
-      clearReconnectWait();
-      if (game && game.mode === "online" && m.snapshot && game.applyState) {
-        game.applyState(m.snapshot);
-        game.onlineSeat = online.mySeat;
-        if (typeof m.elapsed === 'number') { game.turnTime = m.elapsed / 1000; online.deadlineAt = Date.now() + (45000 - m.elapsed * 1000); }
-        showToast({ text: "已恢复对局", type: "good" });
-      } else if (game && game.mode !== "online") {
-        startMatch("online");
-        game.onlineSeat = online.mySeat;
+    Pool.Net.on('pause_timeout', confirmResult);
+    Pool.Net.on('game_result', confirmResult);
+    Pool.Net.on('turn_sync', function (t) {
+      if (!currentMatch(t) || t.version < online.version) return;
+      // 一条确认同时提交球位、归属和新时钟；回放慢的页面也不得覆盖下一杆。
+      if (t.snapshot) {
+        var shooter = online.beforeShot && online.beforeShot.activePlayer;
+        if (online.beforeShot && !online.beforeShot.players[shooter].group && t.snapshot.players[shooter].group) {
+          showGroupToast({ seat: shooter, group: t.snapshot.players[shooter].group });
+        }
+        game.applyState(t.snapshot);
+        online.beforeShot = online.pending = null;
+        online.sending = false;
+        setAimLock(false, true);
       }
+      online.version = t.version;
+      syncTurnClock(t.elapsed); game._turnTimedOut = false;
+      game.activePlayer = t.seat;
+      if (lastTurnPlayer !== null && lastTurnPlayer !== t.seat && audio && audio.turnSwitch) audio.turnSwitch();
+      lastTurnPlayer = t.seat;
       refreshHud();
     });
+    function restore(m) {
+      if (!m) return;
+      online.mySeat = Pool.Net.state.seat;
+      if (m.resumed === false) {
+        online.active = true; online.waiting = true;
+        showScreen('online'); refreshOnlineUI();
+        return;
+      }
+      if (!m.matchId || online.mySeat < 0) return;
+      if (game.phase === 'over' && online.matchId === m.matchId && m.result) {
+        Pool.Net.clearSavedSession(Pool.Net.state.seatCode);
+        return;
+      }
+      online.active = true; online.waiting = false; online.roomClosed = false;
+      online.matchId = m.matchId; online.turnMs = m.turnMs; online.version = m.version;
+      online.sending = false; online.pending = null;
+      clearReconnectWait(); stopPauseCountdown(); $('pause-mask').hidden = true;
+      if (game.mode !== 'online' || game.onlineMatchId !== m.matchId || (!m.snapshot && !online.beforeShot)) {
+        startMatch('online');
+      } else {
+        hideAllScreens();
+        $('hud').classList.remove('hidden');
+        $('hud').setAttribute('aria-hidden', 'false');
+        syncBodyState(); applyRendererInsets();
+      }
+      game.onlineSeat = online.mySeat; game.onlineMatchId = m.matchId;
+      game.paused = game._onlinePaused = false;
+      if (m.result) { confirmResult(Object.assign({ snapshot: m.snapshot }, m.result)); return; }
+      if (m.lastShot) {
+        if (!game.applyRemoteShot(m.lastShot, m.turn === online.mySeat)) { recoverConnection(); return; }
+        game._awaitingSync = true;
+      } else if (m.snapshot || online.beforeShot) {
+        game.applyState(m.snapshot || online.beforeShot);
+      }
+      online.beforeShot = null;
+      lastTurnPlayer = game.activePlayer = m.turn;
+      syncTurnClock(m.elapsed);
+      if (m.pausedBy >= 0) applyPause({ paused: true, by: m.pausedBy, pauseLeft: m.pauseLeft });
+      online.opponentConnected = !m.waiting;
+      if (m.waiting) startReconnectWait();
+      refreshHud();
+    }
+    Pool.Net.on('resume', restore);
     Pool.Net.on('opponent_reconnected', function (m) {
-      if (!online.active) return;
+      if (!currentMatch(m)) return;
       clearReconnectWait(); online.opponentConnected = true;
+      syncTurnClock(m.elapsed);
       showToast({ text: '对手已重连，对局继续', type: 'good' });
-      if (game && game.exportState && Pool.Net.stateSync) Pool.Net.stateSync({ snapshot: game.exportState() });
       refreshHud();
     });
-    Pool.Net.on('game_over', function (m) { showToast({ text: '对局结束', type: 'info' }); });
+    Pool.Net.on('chat', onRemoteChat);
     Pool.Net.on('error', function (m) {
+      if (m.code === 'CHAT_TOO_FAST' || m.code === 'EMOTE_TOO_FAST' || m.code === 'EMPTY_CHAT' || m.code === 'BAD_EMOTE') {
+        if (m.message) showToast({ text: m.message, type: 'info' });
+        return;
+      }
       setOnlineStatus((m.code || 'ERR') + ': ' + (m.message || ''), 'err');
-      if (m.code === 'NO_ROOM' || m.code === 'BAD_SEAT') clearRoomUI();
+      if (m.recovery && online.active) {
+        restore(m.recovery);
+        showToast({ text: m.message + ' · 已同步球局', type: 'info' });
+        return;
+      }
+      if (m.code === 'NO_ROOM' || m.code === 'BAD_SEAT' || m.code === 'VERSION_MISMATCH') {
+        if (Pool.Net.clearSavedSession && Pool.Net.state && Pool.Net.state.seatCode) Pool.Net.clearSavedSession(Pool.Net.state.seatCode);
+        if (Pool.Net.close) Pool.Net.close();
+        clearRoomUI();
+        if (game && game.mode === 'online' && game.phase !== 'over') {
+          showMenu();
+          showToast({ text: '房间已失效，本局不计胜负', type: 'info' });
+        }
+      }
     });
   }
-  function startPauseCountdown() {
+  function startPauseCountdown(left) {
     stopPauseCountdown();
-    online.pauseLeft = 180;
+    online.pauseLeft = Math.ceil((left == null ? 180000 : left) / 1000);
     updatePauseCountdownUI();
     online.pauseTimer = setInterval(function () {
       online.pauseLeft--;
@@ -1466,8 +1904,9 @@ function bindPowerTrack() {
   }
   function startReconnectWait() {
     clearReconnectWait();
+    if (chatOpen) closeChatPanel();
     online.reconnectLeft = 60; online.forfeited = false;
-    if (game) game._onlinePaused = true;
+    if (game) { game._onlinePaused = true; game.cancelCharge(); }
     var mask = $('reconnect-mask'); if (mask) mask.hidden = false;
     var cnt = $('reconnect-count'); if (cnt) cnt.textContent = String(online.reconnectLeft);
     if (audio) audio.ui();
@@ -1475,48 +1914,50 @@ function bindPowerTrack() {
       online.reconnectLeft--;
       if (cnt) cnt.textContent = String(Math.max(0, online.reconnectLeft));
       if (online.reconnectLeft <= 0) {
-        clearReconnectWait();
-        if (game && game.mode === 'online' && game.phase !== 'over') {
-          game.finishMatch(online.mySeat, '对手重连超时，判负');
-        }
-        online.active = false;
+        // 本地计时仅展示，弃权以服务器通知为准。
+        clearInterval(online.reconnectTimer);
       }
     }, 1000);
   }
   function clearReconnectWait() {
     if (online.reconnectTimer) { clearInterval(online.reconnectTimer); online.reconnectTimer = null; }
-    if (game) game._onlinePaused = false;
+    if (game) game._onlinePaused = !!online.pauseTimer;
     var mask = $('reconnect-mask'); if (mask) mask.hidden = true;
   }
   function onCuePlacedRemote(p) {
     if (!game || game.mode !== "online" || game.phase !== "aim") return;
-    var cue = game.world && game.world.getBall("cue");
-    if (!cue) return;
-    cue.x = p.cueX; cue.y = p.cueY; cue.vx = 0; cue.vy = 0;
-    cue.active = true; cue.pocketed = false; cue.pocketIndex = null;
-    game.ballInHand = false; game.ballReAdjust = false;
-    game.emit("hud", game.getState());
+    if (!online.active || p.matchId !== online.matchId || p.version !== online.version || !p.snapshot) return;
+    game.applyState(p.snapshot);
     showToast({ text: "对手已摆放母球", type: "info" });
-  }
-  function onOnlineGroupAssigned(g) {
-    if (!online.active || !Pool.Net) return;
-    Pool.Net.groupAssigned(g);
-    showGroupToast(g);
   }
   function showGroupToast(g) {
     var mine = (g.seat === online.mySeat);
     var gname = g.group === "solid" ? "全色球（1-7）" : "花色球（9-15）";
     showToast({ text: (mine ? "你" : "对手") + "打" + gname + " · 球组已确定", type: "good" });
   }
+  function stamp(p) {
+    p.matchId = online.matchId; p.version = online.version;
+    return p;
+  }
+  function recoverConnection() {
+    game._onlinePaused = true;
+    Pool.Net.drop();
+  }
   function onOnlineShot(p) {
-    if (!online.active || !Pool.Net) return;
-    online.version++;
-    Pool.Net.sendShot({ version: online.version - 1, angle: p.angle, power: p.power, spinX: p.spinX, spinY: p.spinY, cueX: p.cueX, cueY: p.cueY, snapshot: game && game.exportState ? game.exportState() : null });
+    if (!online.active || !Pool.Net || online.sending) return false;
+    if (!Pool.Net.sendShot(stamp(p))) { recoverConnection(); return false; }
+    online.sending = true; online.beforeShot = p.snapshot;
+    online.deadlineAt = game.deadlineAt = 0;
+    game._awaitingSync = true;
+    return true;
   }
   function onOnlineSettled(s) {
-    if (!online.active || !Pool.Net) return;
-    if (s.over) Pool.Net.gameOver(s.winner != null ? s.winner : online.mySeat, '清台');
-    else { Pool.Net.swap(s.activePlayer); if (s.snapshot) Pool.Net.stateSync(s); }
+    if (game.mode !== 'online' || !online.active || !Pool.Net) return;
+    game._awaitingSync = true;
+    if (online.sending) { online.pending = s; return; }
+    online.pending = null;
+    var ok = s.winner != null ? Pool.Net.gameResult(stamp(s)) : Pool.Net.settle(stamp(s));
+    if (!ok) recoverConnection();
   }
 
   /* ---------------------------------- 操作分发 ---------------------------------- */
@@ -1564,6 +2005,7 @@ function bindPowerTrack() {
         showMenu();
         break;
       case 'rematch':
+        if (game && game.mode === 'online') { showToast({ text: '房间已断开，请返回主菜单重新建房', type: 'foul' }); showMenu(); break; }
         startMatch(game.mode === 'level' ? 'ai' : game.mode, game.difficulty);
         break;
       case 'next-level':
@@ -1592,7 +2034,8 @@ function bindPowerTrack() {
     refreshHud();
   }
 
-  function toggleSound() {
+  function toggleSound() { withSave(changeSound); }
+  function changeSound() {
     if (!audio) return;
     var next = !audio.enabled || save.settings.sound === false;
     audio.setEnabled(next);
@@ -1652,12 +2095,21 @@ function bindPowerTrack() {
   /* ---------------------------------- 对局启动 / 退出 ---------------------------------- */
   function startMatch(mode, difficulty) {
     aimLocked = false;
+    resetMatchChatState();
     hideAllScreens();
     $('hud').classList.remove('hidden');
     $('hud').setAttribute('aria-hidden', 'false');
     game.startMatch(mode, difficulty || 'normal');
+    armBackGuard();
+    lastTurnPlayer = game.activePlayer;
     syncBodyState();
     applyRendererInsets();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () {
+        applyRendererInsets();
+        if (renderer && renderer.resize) renderer.resize(true);
+      });
+    }
     syncCueStyle(game.cue);
     refreshHud();
     setSpinUI(0, 0);
@@ -1675,8 +2127,15 @@ function bindPowerTrack() {
       showScreen('levels');
       return;
     }
+    armBackGuard();
     syncBodyState();
     applyRendererInsets();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () {
+        applyRendererInsets();
+        if (renderer && renderer.resize) renderer.resize(true);
+      });
+    }
     syncCueStyle(game.cue);
     refreshHud();
     setSpinUI(0, 0);
@@ -1685,6 +2144,10 @@ function bindPowerTrack() {
   }
 
   function restartGame() {
+    if (game && game.mode === 'online') {
+      showToast({ text: '联机对战不支持中途重开，可继续对局或退出房间', type: 'info' });
+      return;
+    }
     hideAllScreens();
     $('hud').classList.remove('hidden');
     game.restart();
@@ -1714,10 +2177,20 @@ function bindPowerTrack() {
   }
 
   function showMenu() {
-    if (window.Pool && Pool.Net) { try { Pool.Net.leave(); } catch (e) {} }
+    if (window.Pool && Pool.Net) {
+      try {
+        if (online.active && game && game.mode === 'online' && game.phase !== 'over' && Pool.Net.suspend) {
+          Pool.Net.suspend();
+        } else {
+          Pool.Net.leave();
+        }
+      } catch (e) {}
+    }
     online.active = false; clearRoomUI();
-    stopPauseCountdown(); stopRematchCountdown();
-    stopPauseCountdown(); stopRematchCountdown();
+    var pm = document.getElementById('pause-mask'); if (pm) pm.hidden = true;
+    resetMatchChatState();
+    stopPauseCountdown(); stopRematchCountdown(); clearReconnectWait();
+    online.beforeShot = online.pending = null; online.sending = false;
     if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
     orientationPaused = false;
     if (game) game.quitToMenu();
@@ -1773,11 +2246,12 @@ function bindPowerTrack() {
       var left = prog ? prog.shotsLeft : Math.max(0, s.maxShots - s.shots);
       var remain = prog ? prog.remaining : s.remaining;
       // 手机端只留关键信息，详细目标数交给顶栏的进球洞
-    $('hud-level-shots').textContent = isTouchDevice
-      ? ('剩余 ' + left + ' 杆')
-      : ('剩余 ' + left + ' 杆 · 目标球 ' + remain + '/' + (prog ? prog.total : (lv.balls || []).length) + ' · 标准 ' + lv.par + ' 杆');
+      var total = prog ? prog.total : (lv.targets || lv.balls || []).length;
+      $('hud-level-shots').textContent = isTouchDevice
+        ? ('剩余 ' + left + ' 杆')
+        : ('剩余 ' + left + ' 杆 · 目标球 ' + remain + '/' + total + ' · 标准 ' + lv.par + ' 杆');
       var goalEl = $('hud-level-goal');
-      if (goalEl) goalEl.textContent = (lv.goal && lv.goal.label) ? lv.goal.label : ('清光 ' + (lv.balls || []).length + ' 颗目标球');
+      if (goalEl) goalEl.textContent = (lv.goal && lv.goal.label) ? lv.goal.label : ('清光 ' + total + ' 颗目标球');
       var rulesEl = $('hud-level-rules');
       if (rulesEl) rulesEl.textContent = (lv.rules && (lv.rules.summary || lv.rules.note)) ? (lv.rules.summary || lv.rules.note) : '';
       var sideRules = $('side-rules');
@@ -1807,7 +2281,19 @@ function bindPowerTrack() {
       card.classList.toggle('is-idle', !isTurn);
       card.classList.toggle('is-ai', !!p.isAI);
       $('player-name-' + cardIdx).textContent = isOnlineMode ? (i === online.mySeat ? '我' : '对手') : p.name;
-      $('avatar-' + cardIdx).textContent = isOnlineMode ? (i === online.mySeat ? '我' : '对手') : (p.short || (p.isAI ? 'AI' : '你'));
+      var avEl = $('avatar-' + cardIdx);
+      var avLabel = isOnlineMode ? (i === online.mySeat ? '我' : '对手') : (p.short || (p.isAI ? 'AI' : '你'));
+      var avSrc = Pool.ASSETS && Pool.ASSETS.avatars && (p.isAI ? Pool.ASSETS.avatars.ai : ((isOnlineMode ? i === online.mySeat : i === 0) ? Pool.ASSETS.avatars.player : Pool.ASSETS.avatars.opp));
+      var chatBadgeHtml = (isOnlineMode && cardIdx === 0)
+        ? '<span class="avatar-chat-badge' + (chatUnread ? ' has-unread' : '') + '" id="avatar-chat-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2h9A3.5 3.5 0 0 1 20 5.5v7A3.5 3.5 0 0 1 16.5 16h-5.3L6.5 20.5V16H6.2A2.2 2.2 0 0 1 4 13.8Z" fill="#ffffff" stroke="#0d140f" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.6" cy="9" r="1.25" fill="#18221b"/><circle cx="12" cy="9" r="1.25" fill="#18221b"/><circle cx="15.4" cy="9" r="1.25" fill="#18221b"/></svg></span>'
+        : '';
+      if (avEl && avSrc) {
+        avEl.innerHTML = '<img class="avatar-img" src="' + avSrc + '" alt="' + avLabel + '"><span class="avatar-tag">' + avLabel + '</span>' + chatBadgeHtml;
+      } else if (avEl) {
+        avEl.innerHTML = '';
+        avEl.textContent = avLabel;
+        if (chatBadgeHtml) avEl.insertAdjacentHTML('beforeend', chatBadgeHtml);
+      }
       var groupText = '';
       var stripNums = [];
       if (isLevel) {
@@ -1828,7 +2314,36 @@ function bindPowerTrack() {
         stripNums = [0, 0, 0, 0, 0, 0, 0];
       }
       $('player-group-' + cardIdx).textContent = groupText;
-      $('balls-' + cardIdx).innerHTML = stripNums.map(ballChipHTML).join('');
+      if (stripNums.length > 1 && stripNums[0] > 0) {
+        stripNums.sort(function (a, b) { return cardIdx === 0 ? (b - a) : (a - b); });
+      }
+      $('balls-' + cardIdx).innerHTML = stripNums.map(function (num) { return ballChipHTML(num, false); }).join('');
+    }
+
+    var openBar = $('open-potted-bar');
+    if (openBar) {
+      var isOpenMatch = !isLevel && s.players.length >= 2 && !s.players[0].group && !s.players[1].group;
+      var pottedNums = [];
+      var solidRem = 0, stripeRem = 0;
+      if (isOpenMatch && game.world && game.world.balls) {
+        for (var bi = 0; bi < game.world.balls.length; bi++) {
+          var b = game.world.balls[bi];
+          if (!b || !b.number) continue;
+          if (!b.active) pottedNums.push(b.number);
+          else if (b.number >= 1 && b.number <= 7) solidRem++;
+          else if (b.number >= 9 && b.number <= 15) stripeRem++;
+        }
+      }
+      if (isOpenMatch && pottedNums.length > 0) {
+        pottedNums.sort(function (a, b) { return a - b; });
+        openBar.hidden = false;
+        openBar.innerHTML = '<span class="open-potted-label">已进</span>' +
+          '<span class="open-potted-balls">' + pottedNums.map(function (num) { return ballChipHTML(num, true); }).join('') + '</span>' +
+          '<span class="open-potted-counts">全色余' + solidRem + ' · 花色余' + stripeRem + '</span>';
+      } else {
+        openBar.hidden = true;
+        openBar.innerHTML = '';
+      }
     }
 
     var activeP = s.players[s.activePlayer];
@@ -1848,19 +2363,40 @@ function bindPowerTrack() {
     if (cue) {
       $('cue-name').textContent = cue.name;
       $('cue-stats').textContent = (cue.role || '均衡型') + ' · 力量 ' + Math.round(cue.power * 100) + ' · 旋转 ' + Math.round(cue.spin * 100);
+      if (cue.id !== lastThumbCueId) updateCueThumb(cue);
     }
 
     updateGuideButton(s.guide);
     updateHint(s);
     updateSpinAvailability(s);
+    var bfBar = $('break-foul-bar');
+    if (bfBar) {
+      var showFoulBf = !!(s.breakFoulChoice && game && game.isHumanTurn() && s.phase === 'aim' && !s.paused && !game._onlinePaused);
+      var showEightBf = !!(s.breakEightChoice && game && game.isHumanTurn() && s.phase === 'aim' && !s.paused && !game._onlinePaused);
+      bfBar.hidden = !(showFoulBf || showEightBf);
+      if (!bfBar.hidden) {
+        var bfMsg = bfBar.querySelector('.break-foul-msg');
+        var bfRebreak = $('btn-break-rebreak');
+        var bfAlt = $('btn-break-kitchen');
+        if (showEightBf) {
+          if (bfMsg) bfMsg.textContent = '开球进黑8（已重置）：';
+          if (bfRebreak) bfRebreak.textContent = '重新开球';
+          if (bfAlt) bfAlt.textContent = '继续击打';
+        } else {
+          if (bfMsg) bfMsg.textContent = '开球违例：';
+          if (bfRebreak) bfRebreak.textContent = '重新开球';
+          if (bfAlt) bfAlt.textContent = '线后自由球';
+        }
+      }
+    }
   }
 
   /* 顶栏球位：号码 0 = 空位（还没定花色的黑洞）。
      打进的球保留位置、只变成黑洞，这样「进一个少一个」一眼看得出来。 */
-  function ballChipHTML(num) {
+  function ballChipHTML(num, forceActive) {
     if (!num) return '<span class="ball-chip hole"></span>';
     var ball = game.world ? game.world.getBall('b' + num) : null;
-    var active = ball ? ball.active : true;
+    var active = forceActive ? true : (ball ? ball.active : true);
     var seven = num === 8;
     var stripe = num > 8;
     var color = seven ? '#191919' : (Pool.BALL_COLORS[num] || '#ccc');
@@ -1905,7 +2441,7 @@ function bindPowerTrack() {
 
   function updateTurnTimer(s) {
     var el = $("turn-timer"); if (!el) return;
-    if (game.mode !== "online" || s.phase !== "aim" || s.isAI || game.paused || game._onlinePaused || s.ballInHand) {
+    if (game.mode !== "online" || s.phase !== "aim" || s.isAI || game.paused || game._onlinePaused || game._awaitingSync) {
       el.hidden = true; return;
     }
     var left;
@@ -2000,7 +2536,8 @@ function bindPowerTrack() {
     aimLocked = !!on;
     var hint = $('hint-text');
     if (hint) {
-      if (aimLocked) hint.textContent = '瞄准已锁定 · 按 L 解锁 · 按 Space 蓄力出杆';
+      if (isTouchDevice) hint.textContent = aimLocked ? $('spin-hint').textContent : '拖动球桌瞄准 · 按住蓄力，松手出杆';
+      else if (aimLocked) hint.textContent = '瞄准已锁定 · 按 L 解锁 · 按 Space 蓄力出杆';
       else hint.textContent = '移动鼠标瞄准 · 按住左键蓄力 · 松开击球';
     }
     if (!quiet) showToast({ text: aimLocked ? '瞄准已锁定，调整击球点不会改变方向' : '瞄准已解锁', type: 'info' });
@@ -2034,6 +2571,22 @@ function bindPowerTrack() {
   function closeSpinPanel() { $('spin-widget').classList.remove('open'); }
 
   /* ---------------------------------- 菜单 / 商店 / 关卡 ---------------------------------- */
+  var lastThumbCueId = null;
+  function updateCueThumb(cue) {
+    if (!cue) return;
+    var thumb = $('cue-thumb');
+    if (!thumb) return;
+    lastThumbCueId = cue.id;
+    var imgSrc = Pool.ASSETS && Pool.ASSETS.cues && Pool.ASSETS.cues[cue.id];
+    if (imgSrc) {
+      thumb.className = 'cue-thumb has-img cue-thumb-' + cue.id;
+      thumb.innerHTML = '<img class="cue-thumb-img" src="' + imgSrc + '" alt="' + (cue.name || '') + '">';
+    } else {
+      thumb.className = 'cue-thumb';
+      thumb.innerHTML = '<span class="cue-thumb-shaft"></span><span class="cue-thumb-butt"></span><span class="cue-thumb-ring"></span>';
+    }
+  }
+
   function syncCueStyle(cue) {
     if (!cue) return;
     if (renderer && renderer.setCue) renderer.setCue(cue.id);
@@ -2042,6 +2595,11 @@ function bindPowerTrack() {
     root.style.setProperty('--cue-shaft', cue.colors.shaft);
     root.style.setProperty('--cue-accent', cue.colors.accent);
     root.style.setProperty('--cue-wrap', cue.colors.wrap || '#24150f');
+    updateCueThumb(cue);
+    var sc = $('showcase-cue');
+    if (sc && Pool.ASSETS && Pool.ASSETS.cues && Pool.ASSETS.cues[cue.id]) {
+      sc.innerHTML = cueArt(cue);
+    }
   }
 
   function applyCue(cue) {
@@ -2137,107 +2695,80 @@ function bindPowerTrack() {
    * 只借用「圆柱渐变 / 金属接环 / 握把纹理 / 几何装饰」这些通用表现手法，
    * 不复制任何第三方游戏的具体杆身配色、纹样、名称或角色形象。 */
   function cueArt(cue) {
-    var shaft = 'var(--cue-shaft)';
-    var butt = 'var(--cue-butt)';
-    var accent = 'var(--cue-accent)';
-    var wrap = 'var(--cue-wrap)';
-    var v = cue.visual || {};
-    var shape = cue.shape;
-    var gid = 'cue-' + (cue.id || 'x');
-    var defs = '<defs>' +
-      '<linearGradient id="' + gid + '-s" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="rgba(255,255,255,.45)"/><stop offset=".42" stop-color="' + shaft + '"/>' +
-        '<stop offset="1" stop-color="rgba(0,0,0,.30)"/></linearGradient>' +
-      '<linearGradient id="' + gid + '-b" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="rgba(255,255,255,.18)"/><stop offset=".5" stop-color="' + butt + '"/>' +
-        '<stop offset="1" stop-color="rgba(0,0,0,.42)"/></linearGradient>' +
-      '</defs>';
-    var art = '';
-
-    function jointRects(x0, x1, h) {
-      var n = v.joint === 'double' ? 2 : (v.joint === 'single' ? 1 : 0);
-      var out = '';
-      for (var i = 0; i < n; i++) {
-        var x = x0 + (x1 - x0) * (i + 1) / (n + 1);
-        out += '<rect x="' + (x - 2) + '" y="' + (32 - h / 2) + '" width="4" height="' + h + '" rx="1" fill="' + accent + '" opacity=".92"/>';
-      }
-      return out;
-    }
-    function wrapTexture(x0, x1, h) {
-      var out = '', x, i;
-      if (v.wrapStyle === 'rings') {
-        for (x = x0 + 6; x < x1 - 4; x += 9) out += '<rect x="' + x + '" y="' + (32 - h / 2) + '" width="2" height="' + h + '" fill="rgba(0,0,0,.28)"/>';
-      } else if (v.wrapStyle === 'knurl') {
-        for (x = x0 + 4; x < x1 - 2; x += 7) {
-          out += '<path d="M' + x + ' ' + (32 - h / 2) + ' l4 ' + h + '" stroke="rgba(255,255,255,.16)" stroke-width="1" fill="none"/>';
-          out += '<path d="M' + (x + 4) + ' ' + (32 - h / 2) + ' l-4 ' + h + '" stroke="rgba(0,0,0,.22)" stroke-width="1" fill="none"/>';
+    var imgSrc = Pool.ASSETS && Pool.ASSETS.cues && Pool.ASSETS.cues[cue.id];
+    var fancy = (cue.id === 'gold' || cue.id === 'rod' || cue.id === 'pistol' || cue.id === 'wand' || cue.id === 'golf' || cue.id === 'dragon' || cue.id === 'rosewood');
+    var legend = (cue.id === 'gold' || cue.id === 'rod' || cue.id === 'pistol' || cue.id === 'wand' || cue.id === 'golf' || cue.id === 'dragon');
+    if (imgSrc) {
+      var fx = '';
+      if (fancy) fx += '<span class="cue-shimmer" style="--cue-mask:url(\'' + imgSrc + '\')" aria-hidden="true"></span>';
+      if (legend) fx += '<span class="cue-wings" aria-hidden="true"></span>';
+      if (fancy) {
+        var seed = 0, idStr = String(cue.id || 'x');
+        for (var k = 0; k < idStr.length; k++) seed = (seed * 31 + idStr.charCodeAt(k)) % 9973;
+        var spHtml = '';
+        for (var si = 0; si < 5; si++) {
+          var h1 = ((seed + si * 193) * 37) % 1000 / 1000;
+          var h2 = ((seed + si * 317) * 53) % 1000 / 1000;
+          var h3 = ((seed + si * 439) * 71) % 1000 / 1000;
+          var left = (10 + (si * 17) + h1 * 12).toFixed(1);
+          var top  = (18 + h2 * 64).toFixed(1);
+          var dur  = (4.8 + h3 * 4.4).toFixed(2);
+          var del  = (-(h1 * 7.5)).toFixed(2);
+          var sz   = (5 + Math.round(h2 * 4));
+          spHtml += '<i style="left:' + left + '%;top:' + top + '%;width:' + sz + 'px;height:' + sz + 'px;animation-duration:' + dur + 's;animation-delay:' + del + 's"></i>';
         }
-      } else if (v.wrapStyle === 'leather') {
-        out += '<rect x="' + x0 + '" y="' + (32 - h / 2) + '" width="' + (x1 - x0) + '" height="' + h + '" fill="rgba(0,0,0,.10)"/>';
-        for (x = x0 + 8; x < x1 - 4; x += 16) out += '<line x1="' + x + '" y1="' + (32 - h / 2) + '" x2="' + x + '" y2="' + (32 + h / 2) + '" stroke="rgba(255,255,255,.10)" stroke-width="1"/>';
-      } else { // linen
-        for (x = x0 + 3; x < x1 - 2; x += 5) out += '<line x1="' + x + '" y1="' + (32 - h / 2) + '" x2="' + (x + 2) + '" y2="' + (32 + h / 2) + '" stroke="rgba(0,0,0,.18)" stroke-width="1"/>';
+        fx += '<span class="cue-sparkles" aria-hidden="true">' + spHtml + '</span>';
       }
-      return out;
+      return '<div class="cue-art-stage cue-tier-' + cue.id + (legend ? ' is-legend' : (fancy ? ' is-fancy' : '')) + '">' +
+        '<img class="shop-cue-img" src="' + imgSrc + '" alt="' + (cue.name || '') + '">' + fx + '</div>';
     }
-    function motif(cx, cy, r) {
-      var a = v.accentShape;
-      if (a === 'diamond') return '<path d="M' + cx + ' ' + (cy - r) + ' L' + (cx + r) + ' ' + cy + ' L' + cx + ' ' + (cy + r) + ' L' + (cx - r) + ' ' + cy + ' Z" fill="' + accent + '"/>';
-      if (a === 'chevron') return '<path d="M' + (cx - r) + ' ' + (cy - r * .6) + ' L' + cx + ' ' + (cy + r * .35) + ' L' + (cx + r) + ' ' + (cy - r * .6) + '" stroke="' + accent + '" stroke-width="2.2" fill="none" stroke-linecap="round"/>';
-      if (a === 'star') return '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * .6) + '" fill="' + accent + '"/><circle cx="' + cx + '" cy="' + cy + '" r="' + (r * .24) + '" fill="#fff6d8"/>';
-      if (a === 'dot') return '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * .45) + '" fill="' + accent + '"/>';
-      return '';
-    }
-
-    if (shape === 'rod' || shape === 'pistol' || shape === 'wand' || shape === 'golf') {
-      // 异形杆：沿用自有轮廓，补一层通用金属接环与几何装饰
-      if (shape === 'rod') {
-        art = '<line x1="14" y1="32" x2="300" y2="32" stroke="' + shaft + '" stroke-width="5" stroke-linecap="round"/>' +
-          '<line x1="300" y1="32" x2="402" y2="32" stroke="' + butt + '" stroke-width="10" stroke-linecap="round"/>' +
-          '<circle cx="296" cy="32" r="19" fill="rgba(8,18,24,.72)" stroke="' + accent + '" stroke-width="3"/>' +
-          '<circle cx="296" cy="32" r="7" fill="' + accent + '"/>' +
-          '<path d="M310 13 C338 8 360 14 376 26" stroke="' + accent + '" stroke-width="2" fill="none" opacity=".8"/>';
-      } else if (shape === 'pistol') {
-        art = '<rect x="16" y="24" width="300" height="17" rx="4" fill="' + shaft + '"/>' +
-          '<rect x="16" y="29" width="300" height="5" fill="rgba(255,255,255,.18)"/>' +
-          '<rect x="286" y="20" width="38" height="25" rx="4" fill="' + wrap + '" stroke="' + accent + '" stroke-width="2"/>' +
-          '<path d="M278 40 L308 40 L326 60 L300 60 Z" fill="' + butt + '" stroke="' + accent + '" stroke-width="2"/>' +
-          '<circle cx="305" cy="32" r="10" fill="rgba(0,0,0,.35)" stroke="' + accent + '" stroke-width="2"/>' +
-          '<line x1="322" y1="28" x2="398" y2="28" stroke="' + butt + '" stroke-width="9" stroke-linecap="round"/>';
-      } else if (shape === 'wand') {
-        art = '<path d="M14 34 L330 28 L394 27" stroke="' + shaft + '" stroke-width="7" stroke-linecap="round" fill="none"/>' +
-          '<path d="M14 34 L330 28" stroke="rgba(255,255,255,.28)" stroke-width="2" stroke-linecap="round" fill="none"/>' +
-          '<path d="M366 9 L372 24 L388 29 L373 35 L367 51 L361 35 L346 29 L361 23 Z" fill="' + accent + '"/>' +
-          '<circle cx="366" cy="29" r="4" fill="#fff6d8"/>' +
-          '<circle cx="338" cy="14" r="2.4" fill="' + accent + '" opacity=".8"/>';
-      } else {
-        art = '<line x1="14" y1="28" x2="334" y2="28" stroke="' + shaft + '" stroke-width="7" stroke-linecap="round"/>' +
-          '<path d="M334 28 Q368 20 384 36 Q398 50 374 54 L340 50 Q321 47 326 36 Z" fill="' + shaft + '" stroke="rgba(20,30,24,.65)" stroke-width="2"/>' +
-          '<path d="M338 38 L376 34" stroke="' + accent + '" stroke-width="2" opacity=".8"/>' +
-          '<rect x="18" y="20" width="80" height="18" rx="5" fill="' + wrap + '"/>' +
-          '<rect x="18" y="20" width="80" height="3" rx="1.5" fill="rgba(255,255,255,.2)"/>';
-      }
-      art += motif(210, 32, 7);
-    } else {
-      // 常规杆：渐变圆柱 + 皮头 + 先角 + 接环 + 握把纹理 + 装饰母题
-      var h = v.profile === 'taper' ? 6 : (v.profile === 'faceted' ? 9 : 7);
-      art =
-        '<rect x="14" y="' + (32 - h / 2) + '" width="232" height="' + h + '" rx="' + (h * .45) + '" fill="url(#' + gid + '-s)"/>' +
-        '<rect x="246" y="' + (32 - h / 2 - 1) + '" width="156" height="' + (h + 2) + '" rx="' + (h * .45) + '" fill="url(#' + gid + '-b)"/>' +
-        '<rect x="11" y="' + (32 - h / 2 - 1) + '" width="9" height="' + (h + 2) + '" rx="2" fill="#4a78a6"/>' +
-        '<rect x="20" y="' + (32 - h / 2 - 1) + '" width="12" height="' + (h + 2) + '" rx="2" fill="#efe7d4" opacity=".92"/>' +
-        jointRects(244, 402, h + 4) +
-        wrapTexture(300, 398, h + 2) +
-        motif(274, 32, 8);
-      if (v.tipRing !== false) art += '<rect x="21" y="' + (32 - h / 2 - 1) + '" width="2" height="' + (h + 2) + '" fill="' + accent + '" opacity=".9"/>';
-    }
-    return '<svg class="shop-cue-art" viewBox="0 0 420 64" aria-hidden="true">' + defs + art + '</svg>';
+    return '<svg class="shop-cue-art" viewBox="0 0 420 64" aria-hidden="true"></svg>';
   }
 
   function refreshShop() {
     if (!game) return;
     var grid = $('shop-grid');
     if (!grid) return;
+    var tabBtns = document.querySelectorAll('#shop-tabs [data-shop-tab]');
+    for (var tb = 0; tb < tabBtns.length; tb++) {
+      var isCur = tabBtns[tb].getAttribute('data-shop-tab') === shopTab;
+      tabBtns[tb].classList.toggle('active', isCur);
+      tabBtns[tb].setAttribute('aria-selected', isCur ? 'true' : 'false');
+    }
+    var kicker = $('shop-kicker'), title = $('shop-title'), lead = $('shop-lead');
+    if (shopTab === 'emotes') {
+      if (kicker) kicker.textContent = '表情动效';
+      if (title) title.textContent = '互动表情';
+      if (lead) lead.textContent = '在线对战时可在头像下方展示动效气泡或向对手投掷互动道具；购买后永久解锁。';
+      var emotes = C.emotes || [];
+      var coinsNow = save.coins || 0;
+      var eHtml = '';
+      for (var ei = 0; ei < emotes.length; ei++) {
+        var em = emotes[ei];
+        var ownedEm = game.isEmoteUnlocked(em.id);
+        var canBuyEm = coinsNow >= em.price;
+        var kindLabel = em.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效';
+        var bText = ownedEm ? '已解锁' : (canBuyEm ? '购买解锁' : '金币不足');
+        var bCls = ownedEm ? 'equipped' : (canBuyEm ? '' : 'locked');
+        eHtml += '<article class="shop-card ' + (ownedEm ? 'equipped' : '') + '">' +
+          '<div class="shop-card-top"><span class="shop-tier">' + em.tier + '</span>' +
+          (ownedEm ? '<span class="shop-owned">已拥有</span>' : '') + '</div>' +
+          '<div class="shop-emote-visual"><span class="shop-emote-ico">' + em.icon + '</span><span class="shop-emote-caption">「' + em.caption + '」</span></div>' +
+          '<h3>' + em.name + '</h3><div class="shop-en">' + em.en + ' · ' + kindLabel + '</div>' +
+          '<p class="shop-desc">' + em.desc + '</p>' +
+          '<div class="shop-foot">' +
+          (ownedEm ? '<span class="shop-price">' + (em.price ? em.price + ' 金币' : '默认解锁') + '</span>' :
+            '<span class="shop-price"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5v9M9.8 9.5h3.5a1.8 1.8 0 0 1 0 3.5h-2.6a1.8 1.8 0 0 0 0 3.5h3.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' + em.price + '</span>') +
+          '<button class="shop-buy ' + bCls + '"' + (ownedEm || !canBuyEm ? ' disabled' : ' data-emote-shop-buy="' + em.id + '"') + '>' + bText + '</button>' +
+          '</div></article>';
+      }
+      grid.innerHTML = eHtml;
+      refreshMenuCoins();
+      return;
+    }
+    if (kicker) kicker.textContent = '球杆收藏';
+    if (title) title.textContent = '球杆商店';
+    if (lead) lead.textContent = '通关获得金币；星星达到门槛后，方可购买对应球杆。部分球杆为关卡首通奖励，也可用金币提前购买。';
     var stars = game.totalStars();
     var coins = save.coins || 0;
     var html = '';
@@ -2266,10 +2797,16 @@ function bindPowerTrack() {
       }
       var stats = '<div class="shop-stats">' +
         shopStat('力量', cue.power) + shopStat('旋转', cue.spin) + shopStat('辅助线', cue.aim) + '</div>';
-      var shapeName = ({ rod: '钓竿', pistol: '枪式', wand: '魔杖', golf: '高尔夫' })[cue.shape] || '';
+      var shapeName = ({ rod: '钓竿', pistol: '枪式', wand: '魔杖', golf: '高尔夫', dragon: '神龙' })[cue.shape] || '';
       var shapeTag = shapeName ? '<span class="shop-shape-tag">异形 · ' + shapeName + '</span>' : '';
+      var tierMap = {
+        oak: '入门', maple: '新手', carbon: '进阶', rosewood: '进阶',
+        rod: '精选', pistol: '精选', gold: '典藏', wand: '典藏',
+        golf: '传奇', dragon: '传奇'
+      };
+      var tierLabel = tierMap[cue.id] || (cue.starsRequired ? '进阶' : '入门');
       html += '<article class="shop-card ' + (equipped ? 'equipped' : '') + '" data-shape="' + (cue.shape || 'classic') + '" style="' + styleVars + '">' +
-        '<div class="shop-card-top"><span class="shop-tier">' + (cue.starsRequired ? cue.starsRequired + ' 星' : '入门') + '</span>' +
+        '<div class="shop-card-top"><span class="shop-tier">' + tierLabel + '</span>' +
         (owned ? '<span class="shop-owned">' + (equipped ? '当前装备' : '已拥有') + '</span>' : '') + '</div>' +
         '<div class="shop-cue-visual">' + cueArt(cue) + '</div>' +
         '<h3>' + cue.name + '</h3><div class="shop-en">' + cue.en + ' · ' + (cue.role || '均衡型') + '</div>' + shapeTag +
@@ -2320,14 +2857,23 @@ function bindPowerTrack() {
   function onTurn(data) {
     if (!data) return;
     setAimLock(false, true);
-    // 换人提示音：本地双人和人机对战统一使用同一套（开球那一回合不响）
-    if (audio && data.switched && audio.turnSwitch) audio.turnSwitch();
+    // 换人提示音：仅在真正发生回合切换（非开球、非连击、非远端投机结算）时播放
+    var switchedActually = game.mode !== 'online' && !data.isRemote && !!data.switched && (data.prevPlayer == null || data.player !== data.prevPlayer) && (lastTurnPlayer !== null && data.player !== lastTurnPlayer);
+    if (game.mode !== 'online' && !data.isRemote) lastTurnPlayer = data.player;
+    if (audio && switchedActually && audio.turnSwitch) audio.turnSwitch();
     // 回合状态只用顶部对抗条表达，不再用中央大横幅盖住台面
     var flash = $('turn-flash');
     if (flash) { flash.classList.remove('show'); flash.textContent = ''; }
     var tl = $('turn-label');
-    if (tl) tl.textContent = data.foul ? '犯规 · 自由球' :
-      (data.level ? '继续挑战' : (data.break ? '开球' : (data.isAI ? '机器人回合' : (data.name || '你的回合'))));
+    if (tl) {
+      if (game && game.mode === 'online' && online.active) {
+        var myTurn = (data.player === online.mySeat);
+        tl.textContent = data.foul ? (myTurn ? '犯规 · 你的自由球' : '犯规 · 对手自由球') : (myTurn ? '你的回合' : '对手回合');
+      } else {
+        tl.textContent = data.foul ? '犯规 · 自由球' :
+          (data.level ? '继续挑战' : (data.break ? '开球' : (data.isAI ? '机器人回合' : (data.name || '你的回合'))));
+      }
+    }
   }
 
   function resultButton(label, action, primary) {
@@ -2336,8 +2882,10 @@ function bindPowerTrack() {
 
   function showMatchResult(res) {
     if (!res) return;
+    if (chatOpen) closeChatPanel();
     if (resultTimer) clearTimeout(resultTimer);
     resultTimer = setTimeout(function () {
+      if (game.matchResult !== res || game.phase !== 'over') return;
       $('hud').classList.add('hidden');
       hideAllScreens();
       syncBodyState();
@@ -2355,7 +2903,9 @@ function bindPowerTrack() {
       $('result-stars').innerHTML = '';
       var totalShots = (res.shots || []).reduce(function (a, b) { return a + b; }, 0);
       var totalFouls = (res.fouls || []).reduce(function (a, b) { return a + b; }, 0);
-      $('result-stats').innerHTML =
+      var statsEl = $('result-stats');
+      statsEl.classList.remove('hidden');
+      statsEl.innerHTML =
         '<div class="result-stat"><span>总杆数</span><b>' + totalShots + '</b></div>' +
         '<div class="result-stat"><span>犯规</span><b>' + totalFouls + '</b></div>' +
         '<div class="result-stat"><span>用时</span><b>' + U.formatTime(game.time) + '</b></div>';
@@ -2369,7 +2919,9 @@ function bindPowerTrack() {
       } else {
         reward.classList.add('hidden');
       }
-      $('result-actions').innerHTML = resultButton('再来一局', 'rematch', true) + resultButton('返回主菜单', 'menu', false);
+      $('result-actions').innerHTML = (isOnline && (online.roomClosed || !online.active))
+        ? resultButton('返回主菜单', 'menu', true)
+        : (resultButton('再来一局', 'rematch', true) + resultButton('返回主菜单', 'menu', false));
       showScreen('result', true);
       refreshMenuCoins();
     }, 480);
@@ -2384,6 +2936,7 @@ function bindPowerTrack() {
     pendingLevelId = res.levelId;
     pendingNextLevel = (idx >= 0 && idx + 1 < levels.length) ? levels[idx + 1].id : null;
     resultTimer = setTimeout(function () {
+      if (game.levelResult !== res || game.phase !== 'over') return;
       $('hud').classList.add('hidden');
       hideAllScreens();
       syncBodyState();
@@ -2393,7 +2946,7 @@ function bindPowerTrack() {
       $('result-title').textContent = res.success ? '关卡通过' : '挑战失败';
       $('result-sub').textContent = res.success ?
         '用 ' + res.shots + ' 杆清台 · 标准 ' + res.par + ' 杆' :
-        '杆数用尽 · 还剩 ' + (game.activeObjectCount ? game.activeObjectCount() : 0) + ' 颗球';
+        (res.reason || '杆数用尽') + ' · 还剩 ' + (game.activeObjectCount ? game.activeObjectCount() : 0) + ' 颗目标球';
       var starHTML = '';
       for (var s = 0; s < 3; s++) {
         starHTML += '<span class="rstar ' + (s < res.stars ? 'on' : '') + '"><svg viewBox="0 0 24 24"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></span>';
@@ -2418,7 +2971,7 @@ function bindPowerTrack() {
 
       var actions = '';
       if (res.success) {
-        if (pendingNextLevel) actions += resultButton('下一关 →', 'next-level', true);
+        if (pendingNextLevel) actions += resultButton('下一关 <span class="arrow-badge is-dark"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>', 'next-level', true);
         actions += resultButton('再来一次', 'retry-level', !pendingNextLevel);
       } else {
         actions += resultButton('再来一次', 'retry-level', true);
@@ -2467,6 +3020,511 @@ function bindPowerTrack() {
         }
       }
     }, 520);
+  }
+
+  /* ================================ 在线互动聊天与动效表情 ================================ */
+  function bindChatUI() {
+    var btn = $('btn-chat');
+    if (btn) btn.addEventListener('click', function (e) { e.stopPropagation(); toggleChatPanel(); });
+
+    var av0 = $('avatar-0');
+    if (av0) av0.addEventListener('click', function (e) {
+      if (!game || game.mode !== 'online' || !online.active) return;
+      e.stopPropagation();
+      toggleChatPanel();
+    });
+
+    var closeBtn = $('chat-close-btn');
+    if (closeBtn) closeBtn.addEventListener('click', function (e) { e.stopPropagation(); closeChatPanel(); });
+
+    var muteBtn = $('chat-mute-btn');
+    if (muteBtn) muteBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      withSave(function () {
+        save.settings.chatMuted = !save.settings.chatMuted;
+        persistSave(save);
+        syncChatMuteUI();
+        showToast({ text: save.settings.chatMuted ? '已屏蔽对方消息与动效' : '已开启对方互动显示', type: 'info' });
+      });
+    });
+
+    var unlockCancel = $('chat-unlock-cancel');
+    if (unlockCancel) unlockCancel.addEventListener('click', function (e) {
+      e.stopPropagation();
+      hideChatUnlockBar();
+    });
+
+    var unlockConfirm = $('chat-unlock-confirm');
+    if (unlockConfirm) unlockConfirm.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!chatPendingUnlockId || !game || !game.buyEmote) return;
+      var targetId = chatPendingUnlockId;
+      withSave(function () {
+        if (game.buyEmote(targetId)) {
+          hideChatUnlockBar(); renderChatEmotes(); refreshMenu(); refreshHud();
+          if (currentScreen('shop')) refreshShop();
+        }
+      });
+    });
+
+    var grid = $('chat-emote-grid');
+    if (grid) grid.addEventListener('click', function (e) {
+      var cell = e.target.closest('[data-emote-id]');
+      if (!cell || !game) return;
+      e.stopPropagation();
+      var id = cell.getAttribute('data-emote-id');
+      var em = findEmote(id);
+      if (!em) return;
+      if (!game.isEmoteUnlocked(id)) {
+        showChatUnlockBar(em);
+        return;
+      }
+      sendOnlineEmote(em);
+    });
+
+    var form = $('chat-form');
+    var input = $('chat-input');
+    if (input) {
+      input.addEventListener('focus', function () { chatInputFocused = true; });
+      input.addEventListener('blur', function () {
+        chatInputFocused = false;
+        if (pendingResizeAfterChat) {
+          pendingResizeAfterChat = false;
+          setTimeout(function () {
+            syncBodyState();
+            applyRendererInsets();
+            if (renderer && renderer.resize) renderer.resize();
+            repositionChatBubbles();
+          }, 120);
+        }
+      });
+    }
+    if (form) form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!input) return;
+      var clean = String(input.value || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      var trimmed = Array.from(clean).slice(0, 40).join('');
+      var now = Date.now();
+      if (now - chatLastSendAt < 1200) {
+        showToast({ text: '发言太快，请稍候', type: 'info' });
+        return;
+      }
+      if (!online.active || !Pool.Net || !Pool.Net.sendChat) return;
+      if (Pool.Net.sendChat(trimmed)) {
+        chatLastSendAt = now;
+        if (window.Pool && Pool.track) Pool.track('chat');
+        input.value = '';
+        closeChatPanel();
+      }
+    });
+
+    syncChatMuteUI();
+    renderChatEmotes();
+    renderChatHistory();
+  }
+
+  function syncChatMuteUI() {
+    var muted = !!(save && save.settings && save.settings.chatMuted);
+    var btn = $('chat-mute-btn');
+    if (btn) {
+      btn.classList.toggle('is-muted', muted);
+      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      btn.textContent = muted ? '已屏蔽对方' : '屏蔽对方: 关';
+    }
+  }
+
+  function updateChatUnreadUI() {
+    var pcDot = $('chat-unread-pc');
+    if (pcDot) pcDot.hidden = !chatUnread;
+    var badge = $('avatar-chat-badge');
+    if (badge) badge.classList.toggle('has-unread', !!chatUnread);
+  }
+
+  function openChatPanel() {
+    if (!game || game.mode !== 'online' || !online.active) return;
+    var panel = $('chat-panel');
+    if (!panel) return;
+    chatOpen = true;
+    chatUnread = false;
+    updateChatUnreadUI();
+    hideChatUnlockBar();
+    renderChatEmotes();
+    renderChatHistory();
+    syncChatMuteUI();
+    var coinsEl = $('chat-coins');
+    if (coinsEl) coinsEl.textContent = String((save && save.coins) || 0);
+    panel.hidden = false;
+    var btn = $('btn-chat');
+    if (btn) { btn.classList.add('is-open'); btn.setAttribute('aria-expanded', 'true'); }
+    if (audio) audio.ui();
+  }
+
+  function closeChatPanel() {
+    chatOpen = false;
+    hideChatUnlockBar();
+    var panel = $('chat-panel');
+    if (panel) panel.hidden = true;
+    var btn = $('btn-chat');
+    if (btn) { btn.classList.remove('is-open'); btn.setAttribute('aria-expanded', 'false'); }
+    var input = $('chat-input');
+    if (input && document.activeElement === input) input.blur();
+  }
+
+  function toggleChatPanel() {
+    if (chatOpen) closeChatPanel();
+    else openChatPanel();
+  }
+
+  function renderChatEmotes() {
+    var grid = $('chat-emote-grid');
+    if (!grid) return;
+    var coinsEl = $('chat-coins');
+    if (coinsEl && save) coinsEl.textContent = String(save.coins || 0);
+    var emotes = C.emotes || [];
+    var html = '';
+    for (var i = 0; i < emotes.length; i++) {
+      var em = emotes[i];
+      var unlocked = game ? game.isEmoteUnlocked(em.id) : (em.price === 0);
+      html += '<button type="button" class="chat-emote-btn' + (unlocked ? '' : ' is-locked') + '" data-emote-id="' + em.id + '" title="' + em.name + '（' + em.caption + '）">' +
+        (em.kind === 'throw' ? '<span class="chat-emote-kind">飞</span>' : '') +
+        (unlocked ? '' : '<span class="chat-emote-lock" aria-hidden="true">🔒</span>') +
+        '<span class="chat-emote-ico">' + em.icon + '</span>' +
+        '<span class="chat-emote-name">' + (unlocked ? em.name : ('💰' + em.price)) + '</span>' +
+        '</button>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function showChatUnlockBar(em) {
+    var bar = $('chat-unlock-bar'), txt = $('chat-unlock-text'), btn = $('chat-unlock-confirm');
+    if (!bar || !txt || !btn) return;
+    chatPendingUnlockId = em.id;
+    var coins = (save && save.coins) || 0;
+    var enough = coins >= em.price;
+    txt.textContent = enough
+      ? ('「' + em.name + '」需 ' + em.price + ' 金币')
+      : ('「' + em.name + '」差 ' + (em.price - coins) + ' 金币');
+    btn.disabled = !enough;
+    bar.hidden = false;
+  }
+
+  function hideChatUnlockBar() {
+    chatPendingUnlockId = null;
+    var bar = $('chat-unlock-bar');
+    if (bar) bar.hidden = true;
+  }
+
+  function sendOnlineEmote(em) {
+    if (!online.active || !Pool.Net || !Pool.Net.sendEmote) return;
+    var now = Date.now();
+    if (em.kind === 'throw') {
+      if (now - chatLastThrowAt < 2400) {
+        showToast({ text: '互动道具冷却中，请稍候', type: 'info' });
+        return;
+      }
+      chatLastThrowAt = now;
+    } else {
+      if (now - chatLastSendAt < 1200) {
+        showToast({ text: '发送太快，请稍候', type: 'info' });
+        return;
+      }
+      chatLastSendAt = now;
+    }
+    if (window.Pool && Pool.track) Pool.track('emote', 'm=online');
+    Pool.Net.sendEmote(em.id);
+    closeChatPanel();
+  }
+
+  function renderChatHistory() {
+    var box = $('chat-history');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!chatHistory.length) {
+      var empty = document.createElement('div');
+      empty.className = 'chat-history-empty';
+      empty.textContent = '暂无互动记录，发个表情或短句打招呼吧';
+      box.appendChild(empty);
+      return;
+    }
+    var list = chatHistory.slice(-8);
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var row = document.createElement('div');
+      row.className = 'chat-hist-item' + (item.isSelf ? '' : ' is-opp');
+      var who = document.createElement('span');
+      who.className = 'chat-hist-who';
+      who.textContent = item.isSelf ? '我:' : '对手:';
+      var body = document.createElement('span');
+      body.textContent = item.text;
+      row.appendChild(who);
+      row.appendChild(body);
+      box.appendChild(row);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function positionBubbleUnderAvatar(cardIdx, el) {
+    var av = $('avatar-' + cardIdx);
+    if (!av || !el) return;
+    var r = av.getBoundingClientRect();
+    if (!r || (!r.width && !r.height)) return;
+    var cx = r.left + r.width / 2;
+    var minX = 88, maxX = Math.max(minX, window.innerWidth - 88);
+    if (cx < minX) cx = minX;
+    if (cx > maxX) cx = maxX;
+    el.style.left = Math.round(cx) + 'px';
+    el.style.top = Math.round(r.bottom + 8) + 'px';
+  }
+
+  function repositionChatBubbles() {
+    for (var i = 0; i < 2; i++) {
+      var b = $('chat-bubble-' + i);
+      if (b && !b.hidden) positionBubbleUnderAvatar(i, b);
+    }
+  }
+
+  function showAvatarBubble(cardIdx, icon, text, emoteId, durationMs) {
+    var el = $('chat-bubble-' + cardIdx);
+    if (!el) return;
+    if (chatBubbleTimers[cardIdx]) {
+      clearTimeout(chatBubbleTimers[cardIdx]);
+      chatBubbleTimers[cardIdx] = null;
+    }
+    el.className = 'chat-bubble' + (emoteId ? (' emote-' + emoteId) : '');
+    el.innerHTML = '';
+    if (icon) {
+      var ico = document.createElement('span');
+      ico.className = 'chat-bubble-ico';
+      ico.textContent = icon;
+      el.appendChild(ico);
+    }
+    var txt = document.createElement('span');
+    txt.className = 'chat-bubble-txt';
+    txt.textContent = String(text || '');
+    el.appendChild(txt);
+    el.hidden = false;
+    positionBubbleUnderAvatar(cardIdx, el);
+    var hold = durationMs || 3200;
+    chatBubbleTimers[cardIdx] = setTimeout(function () {
+      el.classList.add('is-fading');
+      chatBubbleTimers[cardIdx] = setTimeout(function () {
+        el.hidden = true;
+        el.classList.remove('is-fading');
+        chatBubbleTimers[cardIdx] = null;
+      }, 360);
+    }, hold);
+  }
+
+  function playThrowFx(fromIdx, toIdx, em) {
+    var layer = $('chat-fx-layer');
+    var fromAv = $('avatar-' + fromIdx);
+    var toAv = $('avatar-' + toIdx);
+    if (!layer || !fromAv || !toAv) return;
+    var r1 = fromAv.getBoundingClientRect();
+    var r2 = toAv.getBoundingClientRect();
+    if (!r1.width || !r2.width) return;
+
+    var x1 = r1.left + r1.width / 2, y1 = r1.top + r1.height / 2;
+    var x2 = r2.left + r2.width / 2, y2 = r2.top + r2.height / 2;
+    var proj = document.createElement('span');
+    proj.className = 'chat-throw-proj';
+    proj.textContent = em.icon;
+    proj.style.left = x1 + 'px';
+    proj.style.top = y1 + 'px';
+    layer.appendChild(proj);
+
+    var start = performance.now();
+    var dur = 420;
+    var arcLift = Math.min(28, Math.max(12, Math.abs(x2 - x1) * 0.14));
+
+    function step(now) {
+      var t = Math.min(1, (now - start) / dur);
+      var ease = 1 - Math.pow(1 - t, 2);
+      var x = x1 + (x2 - x1) * ease;
+      var y = y1 + (y2 - y1) * ease - Math.sin(t * Math.PI) * arcLift;
+      var rot = (em.id === 'tomato' || em.id === 'egg') ? (t * 540) : (Math.sin(t * Math.PI) * 18);
+      var sc = 0.9 + Math.sin(t * Math.PI) * 0.35;
+      proj.style.left = x.toFixed(1) + 'px';
+      proj.style.top = y.toFixed(1) + 'px';
+      proj.style.transform = 'translate(-50%, -50%) scale(' + sc.toFixed(2) + ') rotate(' + rot.toFixed(1) + 'deg)';
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        if (proj.parentNode) proj.parentNode.removeChild(proj);
+        triggerThrowImpact(toIdx, em, x2, y2);
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function triggerThrowImpact(toIdx, em, x, y) {
+    var layer = $('chat-fx-layer');
+    var toAv = $('avatar-' + toIdx);
+    if (!layer) return;
+    if (audio && audio.emoteHit) audio.emoteHit(em.id);
+
+    if (toAv && (em.id === 'egg' || em.id === 'tomato')) {
+      toAv.classList.remove('is-hit-shake');
+      void toAv.offsetWidth;
+      toAv.classList.add('is-hit-shake');
+      setTimeout(function () { toAv.classList.remove('is-hit-shake'); }, 520);
+    } else if (toAv && em.id === 'crown') {
+      toAv.classList.remove('is-crown-glow');
+      void toAv.offsetWidth;
+      toAv.classList.add('is-crown-glow');
+      setTimeout(function () { toAv.classList.remove('is-crown-glow'); }, 1500);
+    }
+
+    var burst = document.createElement('div');
+    burst.className = 'chat-impact-burst is-' + em.id;
+    burst.style.left = x + 'px';
+    burst.style.top = y + 'px';
+
+    if (em.id === 'crown') {
+      var beam = document.createElement('span');
+      beam.className = 'chat-crown-beam';
+      burst.appendChild(beam);
+    }
+
+    var ring = document.createElement('span');
+    ring.className = 'chat-impact-ring ' + em.id;
+    burst.appendChild(ring);
+
+    var splat = document.createElement('span');
+    splat.className = 'chat-impact-splat ' + em.id;
+    burst.appendChild(splat);
+
+    var core = document.createElement('span');
+    core.className = 'chat-impact-core ' + em.id;
+    if (em.id === 'egg') {
+      core.innerHTML =
+        '<svg class="egg-splat-svg" viewBox="0 0 100 100" aria-hidden="true">' +
+          '<path d="M50 18 C58 24,68 18,74 26 C80 34,88 38,84 48 C82 56,90 64,80 72 C72 78,68 88,60 84 C54 80,52 94,46 92 C40 90,42 78,34 78 C24 78,16 68,22 58 C26 50,16 42,24 34 C32 26,40 28,50 18 Z" fill="#8b8838" fill-opacity="0.82"/>' +
+          '<path d="M50 26 C58 30,66 28,70 38 C76 46,74 56,68 64 C62 72,56 76,48 72 C40 76,32 68,30 58 C28 48,32 38,40 34 C44 32,46 28,50 26 Z" fill="#b9b358" fill-opacity="0.92"/>' +
+          '<ellipse cx="48" cy="48" rx="11" ry="9" transform="rotate(-12 48 48)" fill="#cfc96e" fill-opacity="0.88"/>' +
+          '<path d="M41 42 C44 38, 50 38, 54 41" fill="none" stroke="#f3efc2" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>' +
+          '<circle cx="57" cy="45" r="2" fill="#f3efc2" opacity="0.8"/>' +
+          '<path d="M26 42 L34 37 L33 46 L28 48 Z M66 36 L75 39 L72 47 L65 44 Z M44 74 L51 71 L53 80 L43 79 Z M60 64 L68 66 L64 73 Z" fill="#f0ead8" stroke="#7d7560" stroke-width="1.2" stroke-linejoin="round"/>' +
+        '</svg>';
+    } else {
+      core.textContent = (em.id === 'tomato' ? '💥' : em.icon);
+    }
+    burst.appendChild(core);
+
+    var particles = {
+      flower: ['🌸', '🌺', '🌷', '🌸', '💮', '🌺', '✨', '🌸', '🌷', '✨'],
+      egg:    ['💨', '💨', '💨'],
+      tomato: ['🍅', '💧', '💥', '🔴', '💧', '✨', '🔴', '💥'],
+      crown:  ['✨', '🌟', '🎉', '⭐', '👑', '✨', '🎊', '🌟', '⭐', '✨', '🎉', '✨']
+    }[em.id] || ['✨', '✨', '✨'];
+
+    if (em.id === 'egg') {
+      for (var si = 0; si < 3; si++) {
+        var stink = document.createElement('span');
+        stink.className = 'chat-egg-stink';
+        stink.style.setProperty('--sx', ((si - 1) * 10) + 'px');
+        stink.style.animationDelay = (si * 0.12) + 's';
+        stink.innerHTML =
+          '<svg viewBox="0 0 24 44" aria-hidden="true">' +
+            '<path d="M12 42 C4 34, 20 26, 11 18 C3 11, 18 5, 11 1" fill="none" stroke="#9ea64a" stroke-width="2.4" stroke-linecap="round"/>' +
+          '</svg>';
+        burst.appendChild(stink);
+      }
+      for (var di = 0; di < 6; di++) {
+        var streak = document.createElement('span');
+        streak.className = 'chat-splat-streak egg';
+        var da = (Math.PI * 2 * di) / 6 + ((di % 2) ? 0.22 : -0.15);
+        var dd = 11 + (di % 3) * 4;
+        streak.style.setProperty('--dx', Math.round(Math.cos(da) * dd) + 'px');
+        streak.style.setProperty('--dy', Math.round(Math.sin(da) * dd) + 'px');
+        streak.style.setProperty('--ang', Math.round((da * 180) / Math.PI) + 'deg');
+        burst.appendChild(streak);
+      }
+    } else {
+      for (var i = 0; i < particles.length; i++) {
+        var p = document.createElement('span');
+        p.className = 'chat-impact-p is-' + em.id;
+        var ang = (Math.PI * 2 * i) / particles.length + (i % 2 ? 0.18 : -0.12);
+        var dist = (em.id === 'crown' ? 32 : 24) + (i % 3) * 11;
+        p.style.setProperty('--px', Math.round(Math.cos(ang) * dist) + 'px');
+        p.style.setProperty('--py', Math.round(Math.sin(ang) * dist - (em.id === 'flower' ? -4 : 0)) + 'px');
+        p.style.setProperty('--pr', ((i % 2 ? 1 : -1) * (45 + (i % 3) * 35)) + 'deg');
+        p.textContent = particles[i];
+        burst.appendChild(p);
+      }
+    }
+
+    if (em.id === 'tomato') {
+      for (var ti = 0; ti < 8; ti++) {
+        var drop = document.createElement('span');
+        drop.className = 'chat-splat-drop ' + em.id;
+        var ta = (Math.PI * 2 * ti) / 8 + 0.25;
+        var td = 18 + (ti % 2) * 12;
+        drop.style.setProperty('--dx', Math.round(Math.cos(ta) * td) + 'px');
+        drop.style.setProperty('--dy', Math.round(Math.sin(ta) * td) + 'px');
+        burst.appendChild(drop);
+      }
+    }
+
+    layer.appendChild(burst);
+    setTimeout(function () {
+      if (burst.parentNode) burst.parentNode.removeChild(burst);
+    }, 1650);
+  }
+
+  function onRemoteChat(m) {
+    if (!m || !online.active || !game || game.mode !== 'online') return;
+    var isSelf = (m.seat === online.mySeat);
+    var cardIdx = isSelf ? 0 : 1;
+    if (!isSelf && save && save.settings && save.settings.chatMuted) return;
+
+    if (m.kind === 'text') {
+      var txt = String(m.text || '').trim();
+      if (!txt) return;
+      chatHistory.push({ isSelf: isSelf, text: txt });
+      if (chatHistory.length > 12) chatHistory.shift();
+      if (chatOpen) renderChatHistory();
+      else if (!isSelf) { chatUnread = true; updateChatUnreadUI(); }
+      if (audio && audio.chatPop) audio.chatPop(isSelf);
+      showAvatarBubble(cardIdx, '', txt, '', 3500);
+      return;
+    }
+
+    if (m.kind === 'emote') {
+      var em = findEmote(m.id);
+      if (!em) return;
+      chatHistory.push({ isSelf: isSelf, text: em.icon + ' ' + em.caption });
+      if (chatHistory.length > 12) chatHistory.shift();
+      if (chatOpen) renderChatHistory();
+      else if (!isSelf) { chatUnread = true; updateChatUnreadUI(); }
+      showAvatarBubble(cardIdx, em.icon, em.caption, em.id, em.kind === 'throw' ? 2400 : 3000);
+      if (em.kind === 'throw') {
+        playThrowFx(cardIdx, 1 - cardIdx, em);
+      } else if (audio && audio.chatPop) {
+        audio.chatPop(isSelf);
+      }
+    }
+  }
+
+  function resetMatchChatState() {
+    chatHistory = [];
+    chatUnread = false;
+    chatPendingUnlockId = null;
+    closeChatPanel();
+    updateChatUnreadUI();
+    for (var i = 0; i < 2; i++) {
+      if (chatBubbleTimers[i]) { clearTimeout(chatBubbleTimers[i]); chatBubbleTimers[i] = null; }
+      var b = $('chat-bubble-' + i);
+      if (b) { b.hidden = true; b.classList.remove('is-fading'); }
+    }
+    var layer = $('chat-fx-layer');
+    if (layer) {
+      var extras = layer.querySelectorAll('.chat-throw-proj, .chat-impact-burst');
+      for (var k = 0; k < extras.length; k++) extras[k].remove();
+    }
+    renderChatHistory();
   }
 
   document.addEventListener('DOMContentLoaded', init);

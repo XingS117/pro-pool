@@ -1,1 +1,24 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>隐私协议 · 一杆入袋 PRO POOL</title><style>body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.8;color:#222;background:#faf9f6}h1{font-size:24px}h2{font-size:18px;margin-top:28px}p,li{font-size:15px}</style></head><body><h1>隐私协议</h1><p>适用产品：一杆入袋 PRO POOL（网页版 / 微信小游戏版），软件全称「一杆入袋台球游戏软件」V1.0。更新日期：2026-11-15。</p><h2>一、我们收集什么</h2><p><strong>我们不收集任何个人信息。</strong>本游戏无需注册、无需登录、不要求手机号、邮箱、位置、通讯录、相机、麦克风等任何权限或身份数据。</p><h2>二、本地存储</h2><p>游戏进度（金币、星级、已购球杆、设置）仅保存在您设备本地的 localStorage / 微信本地存储中，仅用于恢复您的游戏进度，不会上传到任何服务器。清除浏览器数据或卸载小游戏即删除。</p><h2>三、网络与第三方</h2><p>游戏运行时不加载任何第三方 SDK、广告 SDK 或统计 SDK。开源版与微信小游戏版不发起任何网络请求。作者自有网站部署版含一个仅用于作者统计访问量的一方埋点，不携带任何个人身份信息，且仅在作者域名下生效。</p><h2>四、未成年人</h2><p>本游戏为休闲益智类（建议 8+），不含暴力、赌博、色情内容，不含内购与付费下载，不设置账号体系与社交聊天，无沉迷性付费设计。</p><h2>五、知识产权</h2><p>游戏代码、美术、物理与 AI 均为原创；少量音效采用 Creative Commons 授权素材并已署名（见 CREDITS）。不含任何第三方商业游戏素材。</p><h2>六、联系我们</h2><p>如对本协议有疑问，请通过仓库 Issues 或作者主页联系方式联系：【作者填写】。</p><h2>七、变更</h2><p>本协议如有更新将在本页面公布。继续使用即视为接受更新后的协议。</p></body></html>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>隐私说明 · 一杆入袋 PRO POOL 网页版</title>
+  <style>body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.8;color:#222;background:#faf9f6}h1{font-size:24px}h2{font-size:18px;margin-top:28px}p,li{font-size:15px}</style>
+</head>
+<body>
+  <h1>一杆入袋 · 网页版隐私说明</h1>
+  <p>更新日期：2026-12-22。本说明针对网页版。游戏无需注册，不提供现金交易、广告或付费购买。</p>
+  <h2>一、离线游玩和本地存档</h2>
+  <p>从本地文件打开时，单人、关卡和本地双人模式无需联网。金币、星级、购买和装备、设置、战绩和最近的联机结算记录保存在浏览器本地，不会作为存档上传。清除该站点的数据会删除存档，无法通过账号恢复。</p>
+  <h2>二、联机对战与互动</h2>
+  <p>选择联机时，浏览器通过 WebSocket 连接房间服务，传递房间、座位、回合、击球参数、球局快照、暂停、重连和胜负信息。服务器在内存中保留对局状态，销房或服务重启时移除。默认等待房间保留 30 分钟，单方掉线重连窗口为 60 秒，双方离线空房保留约 30 秒。</p>
+  <p>为恢复对局，浏览器会在本地保存房间及座位信息，默认只尝试恢复最近 5 分钟内记录的对局。过期记录可能留在本地直至更新、退出房间或清除站点数据。</p>
+  <p>聊天文字和互动表情由房间服务转发给同房间玩家。聊天记录显示在本局页面，信令程序不将聊天内容写入数据库。屏蔽功能仅控制本机显示，不能收回已发送的消息。请勿发送个人资料或联系方式，未成年人请在监护人指导下使用联机互动。</p>
+  <h2>三、官方站点统计</h2>
+  <p>官方站点使用同源请求统计打开游戏、开始和开球、关卡结果、人机胜负、创建或加入房间、聊天和表情等事件。请求包含随机会话标识、时间以及适用的模式、关卡或难度，不包含聊天正文。会话标识保存在当前标签页的 sessionStorage 中。离线文件和其他域名的部署不向官方站点发送此统计。</p>
+  <p>访问网页或连接联机服务时，托管方可能在访问日志中记录 IP、浏览器信息、请求路径和时间。日志保存期限取决于托管方的配置，非官方部署请向相应运营者了解详情。</p>
+  <h2>四、反馈</h2>
+  <p>对官方网页版有疑问，可通过<a href="https://github.com/XingS117/pro-pool/issues">项目反馈页</a>联系维护者。反馈页公开可见，请勿提交个人资料、座位信息或完整存档。</p>
+</body>
+</html>

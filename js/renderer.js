@@ -307,8 +307,9 @@
     this.ctx = canvas.getContext('2d');
     if (!this.ctx) throw new Error('Pool.Renderer: 无法获取 2d context');
     // 腾讯/QQ 浏览器的 X5 内核在混合模式/滤镜合成上容易黑屏，
-    // 使用一套不依赖纹理、滤镜和 blend-mode 的兼容绘制。
+    // QQ 浏览器 / X5 / TBS / 微信内统一走纯 2D 兼容绘制，并关闭 backdrop-filter / mix-blend-mode 合成层避免硬件画布黑屏
     this.compat = /MQQBrowser|TBS|QQBrowser|MicroMessenger/i.test(navigator.userAgent || '');
+    this._cueImgCache = {};
     if (this.compat) document.body.classList.add('browser-compat');
 
     this._touch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
@@ -398,6 +399,7 @@
     this._spr = null;
     this._ballSS = 2;             // 球体 sprite 超采样倍数（内部像素 = dpr * SS）
     this._ballSpin = {};          // 渲染层滚动角状态，按球 id 存，不写 physics 球对象
+    this._pocketDrops = [];       // 纯视觉入袋下坠动画队列（不影响物理与规则）
     this._lastShots = 0;
     this._lastPhase = 'menu';
     this._frameDt = 1 / 60;       // 当前帧 dt，供滚动角累积/回正
@@ -628,14 +630,17 @@
 
     this._fit();
     this._invalidateCaches();
-    this._buildStatic();
-    this._buildMenuBg();
-    this._prewarmBallSprites();
+    if (!this.compat) {
+      this._buildStatic();
+      this._buildMenuBg();
+      this._prewarmBallSprites();
+    }
   };
 
   Renderer.prototype._fit = function () {
     var cfg = this.table;
     var w = this.cssW, h = this.cssH;
+    var rot = this.portraitRotate || 0;
     var outerW = cfg.width + this.FRAME * 2;
     var outerH = cfg.height + this.FRAME * 2;
     var padX = Math.max(rot ? 1 : 8, w * (rot ? 0.001 : 0.018));
@@ -643,7 +648,6 @@
     var ins = this.insets || { top: 0, right: 0, bottom: 0, left: 0 };
     var availW = Math.max(40, w - ins.left - ins.right);
     var availH = Math.max(40, h - ins.top - ins.bottom);
-    var rot = this.portraitRotate || 0;
 
     if (rot) {
       // 竖屏：外框 2.83×1.56 交换为 1.56×2.83，再以屏幕可用区中心旋转绘制
@@ -1344,7 +1348,7 @@
     if ((state.phase || 'menu') === 'menu') return;
 
     var pr = Math.max(4, this.scale * this.pocketRadius);
-    if (this.portraitRotate) {
+    if (this.portraitRotate && this._viewTransform) {
       // 兼容模式竖屏：球桌局部旋转变换，简单纯色块，不依赖滤镜/混合模式
       var vt = this._viewTransform, S = this.scale;
       var outerW = (W + this.FRAME * 2) * S;
@@ -1489,7 +1493,7 @@
     var raw = (typeof dt === 'number' && isFinite(dt)) ? dt : 1 / 60;
     var step = clamp(raw, 0.0005, 0.05);
     this.time += step;
-    if (!this._L) this.resize();
+    if (!this._L || this.cssW <= 1 || this.cssH <= 1 || !this.canvas.width || !this.canvas.height) this.resize(true);
     if (!this._L) return;
     this._checkSize();
     // orientation / body class may change without a resize event (e.g. entering portrait game)
@@ -1705,6 +1709,7 @@
     if (cueVisible && aim.illegal) this._drawIllegalAim(aim);
 
     if (cueVisible && aim.guide !== false) this._drawGuides(state, a, aim, cueBall, world);
+    else if (cueVisible && aim.guide === false) this._drawAimCrosshair(state, a, cueBall);
     if (cueVisible && aim.showCue !== false) {
       // 竖屏时把球杆裁在球台外框内：底部就是角度尺，杆子不能再穿过去压住控件
       if (this.portraitRotate) {
@@ -1997,6 +2002,43 @@
     ctx.restore();
   };
 
+  /* 无辅助线时的瞄准指示
+   * 只保留一个标记：母球将要碰到目标球的那个假想接触点，用一枚小金色十字星表示
+   * "我要打这里"。不再叠加目标球中心的暖金色大十字准星。 */
+  Renderer.prototype._drawAimCrosshair = function (state, a, cueBall) {
+    if (!a || !a.valid) return;
+    var ctx = this.ctx;
+    var R = this._ballDrawR();
+
+    // 落点：撞球时是假想接触点；撞库/进袋时是台面落点
+    var px, py;
+    if (a.hitType === 'ball' && a.target) {
+      var gp = this.worldToScreen(a.ghostX, a.ghostY);
+      px = gp.x; py = gp.y;
+    } else if (a.hitType === 'pocket' || a.hitType === 'cushion' || a.hitType === 'none') {
+      var hp = this.worldToScreen(a.hitX, a.hitY);
+      px = hp.x; py = hp.y;
+    } else {
+      return;
+    }
+
+    var arm = Math.max(4, R * 0.34);
+    var gap = Math.max(1.2, R * 0.08);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 199, 92, 0.95)';
+    ctx.lineWidth = Math.max(1.4, R * 0.10);
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.moveTo(px - arm, py); ctx.lineTo(px - gap, py);
+    ctx.moveTo(px + gap, py); ctx.lineTo(px + arm, py);
+    ctx.moveTo(px, py - arm); ctx.lineTo(px, py - gap);
+    ctx.moveTo(px, py + gap); ctx.lineTo(px, py + arm);
+    ctx.stroke();
+    ctx.restore();
+  };
+
   Renderer.prototype._drawGuides = function (state, a, aim, cueBall, world) {
     if (!a || !a.valid) return;
     var ctx = this.ctx;
@@ -2066,6 +2108,7 @@
     if (id === 'gold') return { glow: '255,205,74', beam: '255,221,116', core: '255,249,218', target: '245,185,66' };
     if (id === 'rod' || id === 'golf') return { glow: '95,225,183', beam: '135,238,203', core: '220,255,242', target: '91,208,159' };
     if (id === 'wand') return { glow: '204,144,255', beam: '220,181,255', core: '250,232,255', target: '179,122,238' };
+    if (id === 'dragon') return { glow: '255,212,92', beam: '255,228,136', core: '255,250,218', target: '245,198,74' };
     if (id === 'maple') return { glow: '255,154,72', beam: '255,190,112', core: '255,244,219', target: '237,139,64' };
     return { glow: '188,232,226', beam: '214,242,236', core: '255,250,238', target: '244,216,160' };
   };
@@ -2193,12 +2236,14 @@
   };
 
   Renderer.prototype._drawTargetRings = function (state, world) {
+    if (state && state.phase === 'shooting') return;
     var ctx = this.ctx;
     var ids = state.targetIds || [];
     var r = this._ballDrawR();
     for (var i = 0; i < ids.length; i++) {
       var b = this._getBallById(world, ids[i]);
       if (!b || !b.active) continue;
+      if (Math.abs(b.vx || 0) > 0.004 || Math.abs(b.vy || 0) > 0.004) continue;
       var s = this.worldToScreen(b.x, b.y);
       var pulse = 0.5 + 0.5 * Math.sin(this.time * 3.1 + i * 1.7);
       var alpha = 0.20 + 0.30 * pulse;
@@ -2422,40 +2467,40 @@
     if (spr.numPatches[key]) return spr.numPatches[key];
     var ss = this._ballSS || 1;
     var pix = this.dpr * ss;
-    var sizeCss = r * 0.88;
-    var sizeDev = Math.max(12, Math.ceil(sizeCss * pix));
+    var sizeCss = r * 0.94;
+    var sizeDev = Math.max(14, Math.ceil(sizeCss * pix));
     var c = makeCanvas(sizeDev, sizeDev);
     var g = c.getContext('2d');
     var cx = sizeDev / 2, cy = sizeDev / 2;
-    var discR = sizeDev * (0.40 / 0.88);
+    var discR = sizeDev * (0.43 / 0.94);
     g.beginPath();
     g.arc(cx, cy, discR, 0, TAU);
     g.fillStyle = '#ffffff';
     g.fill();
-    g.strokeStyle = 'rgba(10,8,4,0.55)';
-    g.lineWidth = Math.max(1.2, discR * 0.11);
+    g.strokeStyle = 'rgba(10,8,4,0.58)';
+    g.lineWidth = Math.max(1.2, discR * 0.105);
     g.stroke();
     var txt = String(number);
-    var fs = discR * (txt.length > 1 ? 1.23 : 1.67);
+    var fs = discR * (txt.length > 1 ? 1.36 : 1.78);
     g.font = '900 ' + fs.toFixed(2) + 'px "Arial Black","Segoe UI",Arial,sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     var tw = g.measureText(txt).width;
-    if (tw > discR * 1.72) {
-      fs *= (discR * 1.72) / tw;
+    if (tw > discR * 1.80) {
+      fs *= (discR * 1.80) / tw;
       g.font = '900 ' + fs.toFixed(2) + 'px "Arial Black","Segoe UI",Arial,sans-serif';
     }
-    g.fillStyle = '#0a0a0a';
-    g.fillText(txt, cx, cy + discR * 0.02);
+    g.fillStyle = '#050505';
+    g.fillText(txt, cx, cy + discR * 0.03);
     spr.numPatches[key] = c;
     return c;
   };
 
-  // 花色带：球面局部纬度带（|y|<=0.52），按四元数投影成网格。
+  // 花色带：球面局部纬度带（|y|<=0.52），按四元数投影成光滑网格。
   Renderer.prototype._getStripeMesh = function (spr) {
     if (spr.stripeMesh) return spr.stripeMesh;
     var lats = [-0.52, 0, 0.52];
-    var lon = 16;
+    var lon = 24;
     var verts = [];
     for (var li = 0; li < lats.length; li++) {
       var y = lats[li];
@@ -2479,7 +2524,7 @@
 
   Renderer.prototype._stripeColors = function (spr, color) {
     var k = spr.stripeColors[color];
-    if (!k) k = spr.stripeColors[color] = [shade(color, 0.10), shade(color, -0.06)];
+    if (!k) k = spr.stripeColors[color] = [color, color];
     return k;
   };
 
@@ -2514,11 +2559,13 @@
     var normals = [qRot(q, 0, 0, 1), qRot(q, 0, 0, -1)];
     var u = qRot(q, 1, 0, 0);
     var v = qRot(q, 0, 1, 0);
-    var size = r * 0.88;
+    var size = r * 0.94;
     for (var i = 0; i < normals.length; i++) {
       var n = normals[i];
-      if (n.z <= 0.02) continue;
+      if (n.z <= 0.14) continue;
+      var edgeFade = n.z < 0.34 ? (n.z - 0.14) / 0.20 : 1;
       ctx.save();
+      ctx.globalAlpha = edgeFade;
       ctx.translate(cx + n.x * r, cy + n.y * r);
       ctx.transform(u.x, u.y, v.x, v.y, 0, 0);
       ctx.drawImage(patch, -size * 0.5, -size * 0.5, size, size);
@@ -2527,21 +2574,24 @@
   };
 
   Renderer.prototype._drawCueSpots = function (ctx, q, cx, cy, r) {
+    // 对称 6 点职业 Pro Cup 分布：任意方向滚动都有连续参照，无突变/消失感
     var local = [
-      [-0.34, -0.08, '#d23f36'],
-      [-0.06, -0.34, '#35a05a'],
-      [0.20, 0.02, '#f2c231']
+      [0, 0, 1, '#d23f36'],
+      [0, 0, -1, '#d23f36'],
+      [1, 0, 0, '#d23f36'],
+      [-1, 0, 0, '#d23f36'],
+      [0, 1, 0, '#d23f36'],
+      [0, -1, 0, '#d23f36']
     ];
     for (var i = 0; i < local.length; i++) {
-      var x = local[i][0], y = local[i][1];
-      var z = Math.sqrt(Math.max(0.01, 1 - x * x - y * y));
-      var n = qRot(q, x, y, z);
-      if (n.z <= 0.02) continue;
-      var rad = r * 0.105 * (0.35 + 0.65 * n.z);
-      ctx.globalAlpha = 0.92;
-      ctx.fillStyle = local[i][2];
+      var n = qRot(q, local[i][0], local[i][1], local[i][2]);
+      if (n.z <= 0.12) continue;
+      var fade = n.z < 0.30 ? (n.z - 0.12) / 0.18 : 1;
+      var rad = r * 0.095 * (0.45 + 0.55 * n.z);
+      ctx.globalAlpha = 0.88 * fade;
+      ctx.fillStyle = local[i][3];
       ctx.beginPath();
-      ctx.arc(cx + n.x * r, cy + n.y * r, rad, 0, TAU);
+      ctx.arc(cx + n.x * r * 0.96, cy + n.y * r * 0.96, rad, 0, TAU);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -2720,50 +2770,50 @@
     g.arc(cx, cy, rad, 0, TAU);
     g.clip();
 
-    // 边缘暗部：保留体积但不把球压成黑边
-    var rim = g.createRadialGradient(cx, cy, rad * 0.56, cx, cy, rad);
+    // 边缘暗部：增强 3D 球体轮廓立体感，同时保持中心通透不发灰
+    var rim = g.createRadialGradient(cx, cy, rad * 0.54, cx, cy, rad);
     rim.addColorStop(0, 'rgba(0,0,0,0)');
-    rim.addColorStop(0.66, 'rgba(0,0,0,0.07)');
-    rim.addColorStop(0.90, 'rgba(0,0,0,0.30)');
-    rim.addColorStop(1, 'rgba(0,0,0,0.48)');
+    rim.addColorStop(0.68, 'rgba(0,0,0,0.08)');
+    rim.addColorStop(0.90, 'rgba(0,0,0,0.34)');
+    rim.addColorStop(1, 'rgba(0,0,0,0.54)');
     g.fillStyle = rim;
     g.fillRect(0, 0, sizeDev, sizeDev);
 
-    // 主高光：更亮、更聚，接近摄影棚里的硬高光
+    // 主高光：桌面与手机端统一保持清脆镜面反光，消除小屏发闷朦胧感
     var hx = cx - rad * 0.34, hy = cy - rad * 0.40;
-    var hl = g.createRadialGradient(hx, hy, 0, hx, hy, rad * 0.64);
-    hl.addColorStop(0, r < 14 ? 'rgba(255,255,255,0.56)' : 'rgba(255,255,255,0.99)');
-    hl.addColorStop(0.12, 'rgba(255,255,255,0.80)');
-    hl.addColorStop(0.38, 'rgba(255,255,255,0.24)');
+    var hl = g.createRadialGradient(hx, hy, 0, hx, hy, rad * 0.56);
+    hl.addColorStop(0, r < 10 ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.99)');
+    hl.addColorStop(0.14, 'rgba(255,255,255,0.82)');
+    hl.addColorStop(0.38, 'rgba(255,255,255,0.22)');
     hl.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = hl;
     g.fillRect(0, 0, sizeDev, sizeDev);
 
     // 高光核
-    g.fillStyle = 'rgba(255,255,255,0.96)';
+    g.fillStyle = 'rgba(255,255,255,0.98)';
     g.beginPath();
     g.ellipse(hx + rad * 0.03, hy + rad * 0.02, rad * 0.095, rad * 0.062, -0.55, 0, TAU);
     g.fill();
 
     // 第二高光：模拟球房顶灯在球面另一侧的柔反射
     var fillLight = g.createRadialGradient(cx + rad * 0.28, cy + rad * 0.48, 0, cx + rad * 0.28, cy + rad * 0.48, rad * 0.55);
-    fillLight.addColorStop(0, 'rgba(240,226,192,0.16)');
-    fillLight.addColorStop(0.55, 'rgba(240,226,192,0.04)');
+    fillLight.addColorStop(0, 'rgba(240,226,192,0.14)');
+    fillLight.addColorStop(0.55, 'rgba(240,226,192,0.03)');
     fillLight.addColorStop(1, 'rgba(240,226,192,0)');
     g.fillStyle = fillLight;
     g.fillRect(0, 0, sizeDev, sizeDev);
 
     // 底部接触暗部：让球“坐”在台呢上，而不是贴图浮空
     var contact = g.createRadialGradient(cx, cy + rad * 0.74, 0, cx, cy + rad * 0.74, rad * 0.46);
-    contact.addColorStop(0, 'rgba(0,0,0,0.12)');
+    contact.addColorStop(0, 'rgba(0,0,0,0.14)');
     contact.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = contact;
     g.fillRect(0, 0, sizeDev, sizeDev);
 
     // 上方轮廓光：让球的边缘从深色背景里“浮”出来
     var rimLight = g.createLinearGradient(cx - rad * 0.78, cy - rad * 0.82, cx + rad * 0.18, cy + rad * 0.18);
-    rimLight.addColorStop(0, 'rgba(255,248,228,0.30)');
-    rimLight.addColorStop(0.42, 'rgba(255,248,228,0.08)');
+    rimLight.addColorStop(0, 'rgba(255,248,228,0.20)');
+    rimLight.addColorStop(0.42, 'rgba(255,248,228,0.05)');
     rimLight.addColorStop(1, 'rgba(255,248,228,0)');
     g.fillStyle = rimLight;
     g.beginPath();
@@ -2773,17 +2823,17 @@
     // 下方环境反射：台呢的绿 + 顶部灯光的暖
     var env = g.createLinearGradient(0, cy + rad * 0.18, 0, cy + rad);
     env.addColorStop(0, 'rgba(170,205,235,0)');
-    env.addColorStop(0.55, 'rgba(155,196,168,0.10)');
-    env.addColorStop(1, 'rgba(218,225,194,0.16)');
+    env.addColorStop(0.55, 'rgba(155,196,168,0.08)');
+    env.addColorStop(1, 'rgba(218,225,194,0.14)');
     g.fillStyle = env;
     g.beginPath();
     g.ellipse(cx, cy + rad * 0.02, rad * 0.98, rad * 0.95, 0, 0, TAU);
     g.fill();
 
-    // 窗口柔光反射
+    // 窗口柔光反射（大幅收轻，避免球面蒙雾感）
     var win = g.createLinearGradient(cx - rad * 0.5, cy - rad * 0.78, cx + rad * 0.2, cy - rad * 0.05);
     win.addColorStop(0, 'rgba(255,255,255,0)');
-    win.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+    win.addColorStop(0.5, 'rgba(255,255,255,0.04)');
     win.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = win;
     g.beginPath();
@@ -2810,15 +2860,15 @@
     var rad = r * dpr;
     var cx = sizeDev / 2, cy = sizeDev / 2;
     g.save();
-    g.translate(cx + rad * 0.28, cy + rad * 0.36);
-    g.scale(1, 0.9);
-    var grd = g.createRadialGradient(0, 0, rad * 0.5, 0, 0, rad * 1.28);
-    grd.addColorStop(0, 'rgba(0,0,0,0.58)');
-    grd.addColorStop(0.5, 'rgba(0,0,0,0.30)');
+    g.translate(cx + rad * 0.16, cy + rad * 0.22);
+    g.scale(1, 0.92);
+    var grd = g.createRadialGradient(0, 0, rad * 0.45, 0, 0, rad * 1.08);
+    grd.addColorStop(0, 'rgba(0,0,0,0.42)');
+    grd.addColorStop(0.55, 'rgba(0,0,0,0.18)');
     grd.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grd;
     g.beginPath();
-    g.arc(0, 0, rad * 1.28, 0, TAU);
+    g.arc(0, 0, rad * 1.08, 0, TAU);
     g.fill();
     g.restore();
     return { canvas: c, sizeCss: sizeCss, sizeDev: sizeDev };
@@ -2952,6 +3002,8 @@
       s = this.worldToScreen(b.x, b.y);
       this._drawSpriteRotated(ctx, spr.shadow, s.x, s.y, spr.shadowCss, this.portraitRotate);
     }
+    // 刚入袋的球：0.24s 落袋缩小渐隐动画，让玩家看清哪颗球进了哪个洞
+    this._drawPocketDrops(ctx, r, spr, dt);
     // 整球 sprite（球面+高光+描边+号码/花色）每球 1 次 drawImage
     for (i = 0; i < balls.length; i++) {
       b = balls[i];
@@ -2985,6 +3037,42 @@
     for (var n = 1; n <= 15; n++) {
       this._getBallSprite({ number: n, kind: this._kindOf(n), color: colors[n] || '#f2c230' }, spr, r);
       this._getNumberPatch(n, r, spr);
+    }
+  };
+
+  Renderer.prototype._drawPocketDrops = function (ctx, r, spr, dt) {
+    if (!this._pocketDrops || !this._pocketDrops.length) return;
+    for (var i = this._pocketDrops.length - 1; i >= 0; i--) {
+      var d = this._pocketDrops[i];
+      d.t += dt || 1 / 60;
+      var p = d.t / d.dur;
+      if (p >= 1) {
+        this._pocketDrops.splice(i, 1);
+        continue;
+      }
+      var ease = 1 - Math.pow(1 - p, 2);
+      var wx = d.x + (d.px - d.x) * ease;
+      var wy = d.y + (d.py - d.y) * ease;
+      var sc = 1 - 0.56 * ease;
+      var alpha = p < 0.35 ? 1 : Math.max(0, 1 - (p - 0.35) / 0.65);
+      var sp = this.worldToScreen(wx, wy);
+      var pp = this.worldToScreen(d.px, d.py);
+      var clipR = Math.max(r * 1.35, (d.pr || this.ballRadius * 1.7) * this.scale * 1.15);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(pp.x, pp.y, clipR, 0, TAU);
+      ctx.clip();
+      ctx.globalAlpha = alpha;
+      ctx.translate(sp.x, sp.y);
+      ctx.scale(sc, sc);
+      var full = this._getBallSprite(d.ball, spr, r);
+      if (full) {
+        ctx.drawImage(full.canvas, -full.sizeCss * 0.5, -full.sizeCss * 0.5, full.sizeCss, full.sizeCss);
+      }
+      if (spr.overlay) {
+        ctx.drawImage(spr.overlay.canvas, -spr.overlay.sizeCss * 0.5, -spr.overlay.sizeCss * 0.5, spr.overlay.sizeCss, spr.overlay.sizeCss);
+      }
+      ctx.restore();
     }
   };
 
@@ -3219,22 +3307,26 @@
     var g = this._cueGeom;
     var settings = this.config.settings || {};
     var R = this._ballDrawR();
-    var L = (settings.cueLength || 1.45) * this.scale;
+    var cueId = (def && def.id) || 'oak';
+    var lenScaleMap = { rod: 0.88, pistol: 0.82, wand: 0.86, golf: 0.86, dragon: 0.90 };
+    var L = (settings.cueLength || 1.45) * (lenScaleMap[cueId] || 1.0) * this.scale;
     var power = clamp01(typeof aim.power === 'number' ? aim.power : 0);
     var gap = ((settings.cueGap || 0.035) + power * 0.22) * this.scale;
     var visual = this._getCueVisual(def);
     // 不同 profile 的锥度（相对球半径）：tip / ferrule / joint / butt
     var PROFILE_W = {
-      classic: [0.20, 0.235, 0.33, 0.50],
-      taper:   [0.17, 0.21, 0.30, 0.55],
-      faceted: [0.20, 0.25, 0.38, 0.52],
-      rod:     [0.155, 0.18, 0.23, 0.32],
-      pistol:  [0.20, 0.24, 0.34, 0.58],
-      wand:    [0.16, 0.20, 0.27, 0.40],
-      golf:    [0.23, 0.27, 0.40, 0.58]
+      classic: [0.17, 0.20, 0.28, 0.43],
+      taper:   [0.15, 0.18, 0.26, 0.47],
+      faceted: [0.17, 0.21, 0.32, 0.45],
+      rod:     [0.27, 0.32, 0.44, 0.65],
+      pistol:  [0.24, 0.29, 0.42, 0.64],
+      wand:    [0.27, 0.32, 0.44, 0.66],
+      golf:    [0.25, 0.30, 0.44, 0.64],
+      dragon:  [0.24, 0.29, 0.42, 0.62]
     };
     var pw = PROFILE_W[visual.profile] || PROFILE_W.classic;
     g.valid = true;
+    g.cueId = cueId;
     g.angle = (typeof aim.angle === 'number' && isFinite(aim.angle)) ? aim.angle : 0;
     g.xTip = R + gap;
     g.xTipEnd = g.xTip + Math.max(2, 0.006 * this.scale);
@@ -3264,16 +3356,21 @@
     var w = widen || 1;
     var steps = 18;
     var i, x, h;
+    var isImgSpecial = (g.cueId === 'rod' || g.cueId === 'pistol' || g.cueId === 'wand' || g.cueId === 'golf' || g.cueId === 'dragon');
+    // 异形杆前端（皮头处）较尖，阴影起始略收窄并平滑圆润，避免杆头下方多出一块深色矩形底斑
+    var tipPinch = isImgSpecial ? 0.55 : 0.85;
     ctx.beginPath();
     for (i = 0; i <= steps; i++) {
-      x = lerp(g.xTip, g.xButt, i / steps);
-      h = cueHalfAt(g, x) * w;
+      var t = i / steps;
+      x = lerp(g.xTip, g.xButt, t);
+      h = cueHalfAt(g, x) * w * (t < 0.08 ? lerp(tipPinch, 1, t / 0.08) : 1);
       if (i === 0) ctx.moveTo(x, -h);
       else ctx.lineTo(x, -h);
     }
     for (i = steps; i >= 0; i--) {
-      x = lerp(g.xTip, g.xButt, i / steps);
-      h = cueHalfAt(g, x) * w;
+      var t2 = i / steps;
+      x = lerp(g.xTip, g.xButt, t2);
+      h = cueHalfAt(g, x) * w * (t2 < 0.08 ? lerp(tipPinch, 1, t2 / 0.08) : 1);
       ctx.lineTo(x, h);
     }
     ctx.closePath();
@@ -3511,6 +3608,61 @@
     ctx.restore();
   };
 
+  Renderer.prototype._getCueImage = function (id) {
+    var assets = Pool.ASSETS && Pool.ASSETS.cues;
+    if (!assets || !assets[id]) return null;
+    var im = this._cueImgCache[id];
+    if (!im) {
+      im = new Image();
+      im.src = assets[id];
+      this._cueImgCache[id] = im;
+    }
+    return (im.complete && im.naturalWidth > 0) ? im : null;
+  };
+
+  Renderer.prototype._drawCueFX = function (ctx, g, def, hTip, hButt) {
+    var id = (def && def.id) || 'oak';
+    var nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    var len = g.xButt - g.xTip;
+    var fancy = (id === 'gold' || id === 'rod' || id === 'pistol' || id === 'wand' || id === 'golf' || id === 'dragon' || id === 'rosewood');
+    if (!fancy) return;
+    var glowCol = id === 'rod' ? '95,230,255' : (id === 'wand' ? '125,255,210' : (id === 'golf' ? '95,235,170' : (id === 'dragon' ? '255,215,105' : '255,220,128')));
+    // 1. 贴合杆身中心的柔和椭圆微光点（无任何长方形硬边）
+    var sweep = (nowSec * 0.42) % 1.35 - 0.15;
+    var sx = g.xTip + len * sweep;
+    var rx = len * 0.09, ry = Math.max(2.2, hButt * 0.75);
+    ctx.save();
+    ctx.translate(sx, 0);
+    ctx.scale(1, ry / rx);
+    var sg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    sg.addColorStop(0, 'rgba(' + glowCol + ',0.38)');
+    sg.addColorStop(0.55, 'rgba(' + glowCol + ',0.12)');
+    sg.addColorStop(1, 'rgba(' + glowCol + ',0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 2. 沿杆身多频异步轻盈星芒闪烁（每支球杆分布不同、每颗星频率不同）
+    var seed = 0;
+    for (var ki = 0; ki < id.length; ki++) seed = (seed * 31 + id.charCodeAt(ki)) % 997;
+    var freqs = [0.15, 0.22, 0.28, 0.18, 0.25];
+    for (var si = 0; si < 5; si++) {
+      var u1 = ((seed + si * 137) * 29 % 100) / 100;
+      var u2 = ((seed + si * 251) * 43 % 100) / 100;
+      var ph = (nowSec * freqs[si] + u1 * 3.7) % 1;
+      var s = Math.sin(ph * Math.PI); var alpha = s > 0.35 ? Math.pow((s - 0.35) / 0.65, 1.8) : 0;
+      var px = g.xTip + len * (0.12 + si * 0.17 + u1 * 0.08);
+      var py = (u2 - 0.5) * hButt * 2.2;
+      var sr = Math.max(1.8, hButt * (0.45 + u2 * 0.35)) * (0.4 + alpha * 0.65);
+      if (alpha <= 0.01) continue; ctx.save(); ctx.translate(px, py); ctx.globalAlpha = alpha * 0.56;
+      ctx.fillStyle = '#fff9df';
+      ctx.beginPath();
+      ctx.moveTo(0, -sr); ctx.lineTo(sr * 0.22, -sr * 0.22); ctx.lineTo(sr, 0);
+      ctx.lineTo(sr * 0.22, sr * 0.22); ctx.lineTo(0, sr); ctx.lineTo(-sr * 0.22, sr * 0.22);
+      ctx.lineTo(-sr, 0); ctx.lineTo(-sr * 0.22, -sr * 0.22); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  };
+
   Renderer.prototype._drawCue = function (state, aim, cueBall) {
     var ctx = this.ctx;
     var g = this._cueGeom;
@@ -3526,6 +3678,23 @@
     var hJoint = cueHalfAt(g, g.xJoint);
     var hWrapEnd = cueHalfAt(g, g.xWrapEnd);
     var hButt = cueHalfAt(g, g.xButt);
+    var cueImg = this._getCueImage(def.id);
+    if (cueImg) {
+      ctx.save();
+      ctx.translate(p0.x, p0.y);
+      ctx.rotate(g.angle + Math.PI + this.portraitRotate);
+      var lenImg = g.xButt - g.xTip;
+      var aspect = cueImg.naturalHeight / Math.max(1, cueImg.naturalWidth);
+      var isSpecial = (def.id === 'rod' || def.id === 'pistol' || def.id === 'wand' || def.id === 'golf' || def.id === 'dragon');
+      var yMult = def.id === 'dragon' ? 1.06 : (def.id === 'wand' ? 1.56 : (def.id === 'rod' ? 1.46 : 1.24));
+      var hDraw = isSpecial
+        ? Math.min(this._ballDrawR() * 9.4, lenImg * aspect * yMult)
+        : Math.min(hButt * 2.05, lenImg * aspect * 0.90);
+      ctx.drawImage(cueImg, g.xTip, -hDraw * 0.5, lenImg, hDraw);
+      this._drawCueFX(ctx, g, def, hTip, hButt);
+      ctx.restore();
+      return;
+    }
 
     ctx.save();
     ctx.translate(p0.x, p0.y);
@@ -3594,17 +3763,25 @@
     }
     ctx.restore();
 
-    // 皮头
+    // 皮头（严格沿 hTip 轴对称平滑衔接）
     var tipGrad = this._cylGradient(ctx, hTip, colors.tip);
-    this._cueSegPath(ctx, g.xTip, g.xTipEnd, hTip, hTip * 0.98);
+    ctx.beginPath();
+    ctx.moveTo(g.xTipEnd, -hTip * 0.99);
+    ctx.lineTo(g.xTip + Math.max(0.6, (g.xTipEnd - g.xTip) * 0.35), -hTip * 0.96);
+    ctx.quadraticCurveTo(g.xTip - Math.max(0.4, hTip * 0.14), 0, g.xTip + Math.max(0.6, (g.xTipEnd - g.xTip) * 0.35), hTip * 0.96);
+    ctx.lineTo(g.xTipEnd, hTip * 0.99);
+    ctx.closePath();
     ctx.fillStyle = tipGrad;
     ctx.fill();
 
-    // 先角 / 铜箍
+    // 先角 / 铜箍（与前节平滑过渡，仅加微细暗线分界）
     var ferGrad = this._cylGradient(ctx, hFer, '#efe7d4');
-    this._cueSegPath(ctx, g.xTipEnd, g.xFerEnd, hFer * 0.99, hFer);
+    this._cueSegPath(ctx, g.xTipEnd, g.xFerEnd, hFer * 0.995, hFer);
     ctx.fillStyle = ferGrad;
     ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,0.28)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(g.xFerEnd, -hFer); ctx.lineTo(g.xFerEnd, hFer); ctx.stroke();
 
     // 杆头金属环（由 visual.tipRing 控制）
     if (visual.tipRing) {
@@ -3672,6 +3849,26 @@
         ctx.stroke();
       }
     }
+    // 经典/切面杆后把嵌木插角（Points / Splices）
+    if (profile === 'classic' || profile === 'taper' || profile === 'faceted') {
+      var ptStart = g.xWrapEnd + buttSpan * 0.14;
+      var ptEnd = g.xWrapEnd + buttSpan * 0.56;
+      ctx.fillStyle = colors.wrap;
+      ctx.globalAlpha = 0.36;
+      ctx.beginPath();
+      ctx.moveTo(ptStart, -hButt * 0.78);
+      ctx.lineTo(ptEnd, -hButt * 0.22);
+      ctx.lineTo(ptStart, -hButt * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(ptStart, hButt * 0.78);
+      ctx.lineTo(ptEnd, hButt * 0.22);
+      ctx.lineTo(ptStart, hButt * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     // 尾段接环
     this._drawMetalBand(ctx, g.xWrapEnd + buttSpan * 0.10, hButt, Math.max(1.3, hButt * 0.17), colors.accent);
     // 装饰母题
@@ -3686,15 +3883,35 @@
     this._drawMetalBand(ctx, g.xButt - buttSpan * 0.10, hButt, Math.max(1.2, hButt * 0.20), colors.accent);
     ctx.restore();
 
+    // 专业橡胶尾堵（沿 hButt 轴对称平滑收口）
+    var bmpW = Math.max(2.0, hButt * 0.65);
+    ctx.fillStyle = '#141516';
+    ctx.beginPath();
+    ctx.moveTo(g.xButt, -hButt);
+    ctx.lineTo(g.xButt + bmpW * 0.55, -hButt * 0.94);
+    ctx.quadraticCurveTo(g.xButt + bmpW * 0.95, 0, g.xButt + bmpW * 0.55, hButt * 0.94);
+    ctx.lineTo(g.xButt, hButt);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+
     // 异形球杆装饰：按 visual.profile 追加结构（钓竿卷线器 / 枪柄 / 魔杖星辉 / 高尔夫杆头）
     this._drawCueDeco(ctx, g, profile, colors, hTip, hButt);
 
-    // 纵向高光与下缘暗边
+    // 纵向双层高光与下缘暗边
     ctx.beginPath();
     ctx.moveTo(g.xTip, -hTip * 0.42);
     ctx.lineTo(g.xButt, -hButt * 0.42);
     ctx.strokeStyle = 'rgba(255,255,255,0.20)';
     ctx.lineWidth = Math.max(0.8, hTip * 0.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(g.xFerEnd, -hFer * 0.48);
+    ctx.lineTo(g.xButt, -hButt * 0.48);
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+    ctx.lineWidth = Math.max(0.45, hTip * 0.08);
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(g.xFerEnd, hJoint * 0.78);
@@ -4098,6 +4315,21 @@
       }
       if (px === null) px = 0;
       if (py === null) py = 0;
+      if (evt.ball) {
+        var b0 = evt.ball;
+        var st0 = this._getBallSpin(b0);
+        this._pocketDrops.push({
+          ball: { id: b0.id, number: b0.number, kind: b0.kind, color: b0.color },
+          x: typeof b0.x === 'number' ? b0.x : px,
+          y: typeof b0.y === 'number' ? b0.y : py,
+          px: px,
+          py: py,
+          pr: (evt.pocketIndex != null && this.pockets[evt.pocketIndex]) ? this.pockets[evt.pocketIndex].radius : (this.ballRadius * 1.7),
+          q: st0 && st0.q ? { x: st0.q.x, y: st0.q.y, z: st0.q.z, w: st0.q.w } : Q_ID,
+          t: 0,
+          dur: 0.24
+        });
+      }
       this._spawnPocketFx(px, py, 0.20);
       this._spawnDust(px, py, 12, 0);
       this._spawnSpark(px, py, 7, 3);

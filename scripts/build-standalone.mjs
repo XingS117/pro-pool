@@ -2,7 +2,7 @@
 /**
  * 一杆入袋 · PRO POOL — 单文件构建脚本（standalone builder）
  * ---------------------------------------------------------------------------
- * 作用：把 index.html 中的本地样式表 <link> 与 8 个经典 <script src="js/*.js">
+ * 作用：把 index.html 中的本地样式表 <link> 与经典 <script src="js/*.js">
  *       按文档顺序内联，生成一个可双击/静态托管的单文件：
  *           dist/pro-pool.html
  *
@@ -34,10 +34,11 @@ const OUT_DIR = path.join(ROOT, 'dist');
 const OUT_HTML = path.join(OUT_DIR, 'pro-pool.html');
 
 const APP_NAME = '一杆入袋 · PRO POOL';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 /** 契约要求的经典 script 加载顺序（docs/CONTRACT.md）。 */
 const EXPECTED_MODULE_ORDER = [
+  'js/cue_assets.js',
   'js/config.js',
   'js/physics.js',
   'js/renderer.js',
@@ -239,7 +240,7 @@ function makeBanner({ builtAt, sourceHash, scripts }) {
     '  Source hash: ' + sourceHash + '\n' +
     '  Modules: ' + (scripts.length ? scripts.join(' -> ') : '(none)') + '\n' +
     '  Builder: scripts/build-standalone.mjs\n' +
-    '  Note: all CSS and JS are inlined; no network requests; generated file, do not edit.\n' +
+    '  Note: CSS and JS are inlined. Online play requires a server. Generated file, do not edit.\n' +
     '-->\n'
   );
 }

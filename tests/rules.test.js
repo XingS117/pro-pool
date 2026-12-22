@@ -143,9 +143,8 @@ function simulateResolution(g, ctx, mode) {
   const g = new Pool.Game({ save: save(), persist: function(){}, renderer:null, audio:null });
   const lv = Pool.LEVELS[0];
   g.startLevel(lv.id);
-  for (const b of g.world.balls) if (b.id !== 'cue') { b.active = false; b.pocketed = true; }
   g.shots = lv.par;
-  g.shotCtx = ctxFor(g, 'b1', [], {});
+  g.shotCtx = ctxFor(g, 'b1', lv.targets.map(n => 'b' + n), {});
   g.resolveLevelShot();
   ok(g.levelResult && g.levelResult.success === true, 'level success flag');
   ok(g.levelResult && g.levelResult.stars === 3, 'par => 3 stars, got ' + (g.levelResult && g.levelResult.stars));
@@ -173,15 +172,13 @@ function simulateResolution(g, ctx, mode) {
   const econ = (Pool.CONFIG && Pool.CONFIG.economy) || {};
   const rate = (typeof econ.levelWinRepeatRate === 'number') ? econ.levelWinRepeatRate : 0.30;
   g.startLevel(lv.id);
-  for (const b of g.world.balls) if (b.id !== 'cue') { b.active = false; b.pocketed = true; }
   g.shots = lv.par;
-  g.shotCtx = ctxFor(g, 'b1', [], {});
+  g.shotCtx = ctxFor(g, 'b1', lv.targets.map(n => 'b' + n), {});
   g.resolveLevelShot();
   const coins1 = g.save.coins;
   g.startLevel(lv.id);
-  for (const b of g.world.balls) if (b.id !== 'cue') { b.active = false; b.pocketed = true; }
   g.shots = lv.par;
-  g.shotCtx = ctxFor(g, 'b1', [], {});
+  g.shotCtx = ctxFor(g, 'b1', lv.targets.map(n => 'b' + n), {});
   g.resolveLevelShot();
   const expected = Math.round(lv.rewardCoins * rate);
   ok(g.levelResult.coins === expected, 'replay awards ' + expected + ' coins (got ' + g.levelResult.coins + ')');

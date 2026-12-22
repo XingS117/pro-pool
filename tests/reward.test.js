@@ -5,9 +5,9 @@ function save(){return {coins:0,stars:{},cleared:{},ownedCues:['oak'],equipped:'
 function clearLevel(lv){
   const g=new Pool.Game({save:save(),persist(){},renderer:null,audio:null});
   g.startLevel(lv);
-  for(const b of g.world.balls) if(b.id!=='cue'){b.active=false;b.pocketed=true;}
+  for(const b of g.world.balls) if(g.level.targets.includes(b.number)){b.active=false;b.pocketed=true;}
   g.shots=g.level.par;
-  g.shotCtx={firstHitId:'b1',potted:[],cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
+  g.shotCtx={firstHitId:'b1',potted:g.world.balls.filter(b=>b.pocketed),cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
   g.resolveLevelShot();
   return g;
 }
@@ -21,9 +21,9 @@ for(const [lv,id] of [['l4','maple'],['l8','carbon'],['l12','gold']]){
 const l4=clearLevel('l4');
 const before=l4.save.ownedCues.length;
 l4.startLevel('l4');
-for(const b of l4.world.balls) if(b.id!=='cue'){b.active=false;b.pocketed=true;}
+for(const b of l4.world.balls) if(l4.level.targets.includes(b.number)){b.active=false;b.pocketed=true;}
 l4.shots=l4.level.par;
-l4.shotCtx={firstHitId:'b1',potted:[],cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
+l4.shotCtx={firstHitId:'b1',potted:l4.world.balls.filter(b=>b.pocketed),cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
 l4.resolveLevelShot();
 ok(l4.levelResult.cueReward===null,'replay no duplicate cue reward');
 // compensation test
@@ -32,9 +32,9 @@ ok(l4.levelResult.cueReward===null,'replay no duplicate cue reward');
   g.save.ownedCues=['oak','maple']; g.save.equipped='maple';
   g.startLevel('l4');
   g.ballInHand=false;
-  for(const b of g.world.balls) if(b.id!=='cue'){b.active=false;b.pocketed=true;}
+  for(const b of g.world.balls) if(g.level.targets.includes(b.number)){b.active=false;b.pocketed=true;}
   g.shots=g.level.par;
-  g.shotCtx={firstHitId:'b1',potted:[],cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
+  g.shotCtx={firstHitId:'b1',potted:g.world.balls.filter(b=>b.pocketed),cuePotted:false,railAfterContact:false,isBreak:false,preGroup:null,preGroupCleared:false,preOpen:true,preTargets:[],power:.4,angle:0,spinX:0,spinY:0};
   const coinsBefore=g.save.coins;
   g.resolveLevelShot();
   ok(g.levelResult.cueRewardCoins===300,'owned reward cue gives 300 coins compensation, got '+g.levelResult.cueRewardCoins);

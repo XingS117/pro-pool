@@ -60,8 +60,8 @@ const Game = Pool.Game;
 
 /* 与 game.js 内部一致的经济默认值，用于校验 CONFIG.economy 缺失/不完整时的回退 */
 const DEFAULT_ECONOMY = {
-  matchWin: { easy: 80, normal: 140, hard: 240 },
-  matchLoss: { easy: 30, normal: 45, hard: 70 },
+  matchWin: { easy: 80, normal: 140, hard: 240, legend: 400 },
+  matchLoss: { easy: 30, normal: 45, hard: 70, legend: 100 },
   pvpWin: 60,
   levelWinRepeatRate: 0.30,
   levelLoss: 40,
@@ -82,12 +82,14 @@ function resolvedEconomy() {
     matchWin: {
       easy: finiteNumber(w.easy, dw.easy),
       normal: finiteNumber(w.normal, dw.normal),
-      hard: finiteNumber(w.hard, dw.hard)
+      hard: finiteNumber(w.hard, dw.hard),
+      legend: finiteNumber(w.legend, dw.legend)
     },
     matchLoss: {
       easy: finiteNumber(l.easy, dl.easy),
       normal: finiteNumber(l.normal, dl.normal),
-      hard: finiteNumber(l.hard, dl.hard)
+      hard: finiteNumber(l.hard, dl.hard),
+      legend: finiteNumber(l.legend, dl.legend)
     },
     pvpWin: finiteNumber(e.pvpWin, DEFAULT_ECONOMY.pvpWin),
     levelWinRepeatRate: finiteNumber(e.levelWinRepeatRate, DEFAULT_ECONOMY.levelWinRepeatRate),
@@ -146,10 +148,11 @@ function clearLevel(game, levelId, shots) {
   const lv = game.level;
   for (let i = 0; i < game.world.balls.length; i++) {
     const b = game.world.balls[i];
-    if (b.id !== 'cue') { b.active = false; b.pocketed = true; }
+    if (lv.targets.includes(b.number)) { b.active = false; b.pocketed = true; }
   }
   game.shots = shots == null ? lv.par : shots;
   game.shotCtx = baseShotCtx();
+  game.shotCtx.potted = game.world.balls.filter(b => b.pocketed);
   game.resolveLevelShot();
   return lv;
 }
@@ -168,10 +171,10 @@ console.log('巅峰台球 — 金币 / 自由球 / 关卡进度 测试');
 console.log('\n=== A. CONFIG.economy ===');
 const eco = resolvedEconomy();
 check('CONFIG.economy 存在', !!C.economy && typeof C.economy === 'object');
-check('matchWin 三档完整', typeof eco.matchWin.easy === 'number' && typeof eco.matchWin.normal === 'number' && typeof eco.matchWin.hard === 'number',
-  JSON.stringify(eco.matchWin));
-check('matchLoss 三档完整', typeof eco.matchLoss.easy === 'number' && typeof eco.matchLoss.normal === 'number' && typeof eco.matchLoss.hard === 'number',
-  JSON.stringify(eco.matchLoss));
+for (const key of ['matchWin', 'matchLoss']) {
+  check(key + ' 四档配置正确', Object.entries(DEFAULT_ECONOMY[key]).every(([tier, amount]) =>
+    C.economy[key][tier] === amount), JSON.stringify(C.economy[key]));
+}
 check('pvpWin / levelWinRepeatRate / levelLoss / minCoins 完整',
   typeof eco.pvpWin === 'number' && typeof eco.levelWinRepeatRate === 'number' &&
   typeof eco.levelLoss === 'number' && typeof eco.minCoins === 'number',
@@ -217,6 +220,54 @@ console.log('\n=== B. AI 对局金币 ===');
   check('金币不足时按实际可扣金额结算', g.save.coins === eco.minCoins && g.matchResult.coins === -10,
     'coins=' + g.save.coins + ' result=' + g.matchResult.coins);
 })();
+
+for (const [winner, delta] of [[0, 400], [1, -100]]) {
+  const g = newGame(500);
+  g.startMatch('ai', 'legend');
+  g.finishMatch(winner, '传奇');
+  check('传奇胜负结算 ' + delta, g.save.coins === 500 + delta && g.matchResult.coins === delta && g.save.record.matches === 1);
+}
+
+for (const [winner, delta] of [[0, 60], [1, -30]]) {
+  const g = newGame(100);
+  g.startMatch('online');
+  g.onlineMatchId = 'match-' + winner;
+  g.onlineSeat = 0;
+  let proposed, results = 0;
+  g.onGameOver = r => { proposed = r; };
+  g.on('matchOver', () => { results++; });
+  g.finishMatch(winner, '终局提案');
+  check('联机未确认时不入账 ' + delta, proposed.winner === winner && g._awaitingSync && !g.matchResult &&
+    g.save.coins === 100 && !g._stats.persists && !results);
+  g.finishMatch(winner, '终局确认', true);
+  g.finishMatch(winner, '重复确认', true);
+  check('联机重复确认只结算一次 ' + delta, g.save.coins === 100 + delta && g.matchResult.coins === delta &&
+    results === 1 && g._stats.persists === 1 && g.save.onlineResults.length === 1);
+  const restored = new Game({save: JSON.parse(JSON.stringify(g.save))});
+  restored.startMatch('online');
+  restored.onlineMatchId = g.onlineMatchId;
+  restored.onlineSeat = g.onlineSeat;
+  restored.finishMatch(winner, '恢复已结算对局', true);
+  check('联机重载已有收据不重复奖惩 ' + delta, restored.save.coins === 100 + delta &&
+    restored.matchResult.coins === 0 && restored.save.onlineResults.length === 1);
+}
+
+// 跨页存档锁可能在已开始下一局时才交给回调。旧奖励必须到账，但不能结束新局。
+{
+  const g = newGame(0);
+  const pending = [];
+  g.withSave = fn => pending.push(fn);
+  clearLevel(g, 'l1', 1);
+  g.startMatch('online');
+  g.onlineSeat = 1;
+  g.onlineMatchId = 'delayed';
+  g.finishMatch(1, '延迟确认', true);
+  g.startMatch('ai', 'legend');
+  pending.forEach(fn => fn());
+  check('延迟结算按原关卡和原联机座位入账', g.save.stars.l1 === 3 && g.save.coins === 140 &&
+    g.save.onlineResults[0] === 'delayed:1' && g.save.record.matches === 0 && g._stats.persists === 2);
+  check('延迟结算不覆盖新局', g.phase === 'aim' && !g.matchResult && !g.levelResult && g.canShoot());
+}
 
 /* ============================== 3. PVP ============================== */
 console.log('\n=== C. PVP 对局金币 ===');
@@ -325,7 +376,7 @@ console.log('\n=== F. getState().levelProgress ===');
   const st = g.getState();
   const lp = st.levelProgress;
   check('关卡模式 levelProgress 存在', !!lp);
-  check('levelProgress.total = 关卡球数', lp && lp.total === lv.balls.length, 'total=' + (lp && lp.total) + ' balls=' + lv.balls.length);
+  check('levelProgress.total = 目标球数', lp && lp.total === lv.targets.length, 'total=' + (lp && lp.total) + ' targets=' + lv.targets.length);
   check('levelProgress.remaining = 剩余目标球', lp && lp.remaining === g.activeObjectCount(), 'remaining=' + (lp && lp.remaining));
   check('levelProgress.shotsLeft = maxShots - shots', lp && lp.shotsLeft === lv.maxShots - g.shots, 'shotsLeft=' + (lp && lp.shotsLeft));
   check('levelProgress.par/maxShots 对齐', lp && lp.par === lv.par && lp.maxShots === lv.maxShots);

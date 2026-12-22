@@ -1,6 +1,6 @@
 # 聲音與素材來源 / Credits
 
-本作使用 Canvas / WebAudio 程序化生成大部分音效；擊球、碰撞、落袋三類核心音效使用以下 Creative Commons 音效的短片段，已裁切、降采樣、濾波並以 base64 內嵌，遊戲運行時不請求任何外部資源。
+本作使用 Canvas / WebAudio 程序化生成大部分音效；擊球、碰撞、落袋三類核心音效使用以下 Creative Commons 音效的短片段，已裁切、降采樣、濾波並以 base64 內嵌，播放音效無需請求外部音訊檔案。
 
 - **Billiard Balls Hit** — Yoo-toob-FX — Directory.Audio  
   https://directory.audio/sound-effects/sports/184-billiard-balls-hit

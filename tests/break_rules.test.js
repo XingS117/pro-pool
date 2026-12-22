@@ -30,10 +30,10 @@ function resolve(g,c){g.shotCtx=c; g.phase='shooting'; g.resolveMatchShot();}
   console.log('break pot toast last:', g.getState().coins);
 })();
 
-// 2 合法开球无进球（2 球吃库）：正常换人，不算犯规
+// 2 合法开球无进球（4 颗不同目标球吃库）：正常换人，不算犯规
 (function(){
   const g=game(); deactivate(g,['b1','b2']);
-  const c=ctx(g,'b1',[],{railBalls:{b2:true,b3:true}});
+  const c=ctx(g,'b1',[],{railBalls:{b2:true,b3:true,b4:true,b5:true}});
   resolve(g,c);
   ok(g.activePlayer===1,'legal break switches');
   ok(g.ballInHand===false,'legal break no ball in hand');
@@ -52,7 +52,7 @@ function resolve(g,c){g.shotCtx=c; g.phase='shooting'; g.resolveMatchShot();}
 // 4 开球后第一次合法进球：定组
 (function(){
   const g=game(); deactivate(g,['b1','b2','b3']);
-  resolve(g, ctx(g,'b1',[],{railBalls:{b2:true,b3:true}}));
+  resolve(g, ctx(g,'b1',[],{railBalls:{b2:true,b3:true,b4:true,b5:true}}));
   // now player 1, table open; make player 0? Just force active 0 for test
   g.activePlayer=0; g.ballInHand=false;
   const c=Object.assign(ctx(g,'b1',['b1'],{railBalls:{b3:true}}),{isBreak:false});
@@ -62,15 +62,14 @@ function resolve(g,c){g.shotCtx=c; g.phase='shooting'; g.resolveMatchShot();}
   ok(g.activePlayer===0,'post-break pot keeps turn');
 })();
 
-// 5 开球 8 号落袋：重新摆球
-(function(){
-  const g=game();
-  const c=ctx(g,'b8',['b8'],{railBalls:{b2:true,b3:true}});
-  const before=g.world.balls.filter(b=>b.active).length;
-  resolve(g,c);
-  ok(g.world.balls.filter(b=>b.active).length===16,'8 on break reracks');
-  ok(g.breakShot===true,'8 on break keeps break');
-  ok(g.activePlayer===0,'8 on break same breaker');
-})();
+// 开球进八复位；首碰黑八犯规则交由对手选择，不能又复位又判负。
+for (const first of ['b1','b8']) {
+  const g=game(); resolve(g,ctx(g, first, ['b8']));
+  ok(g.world.getBall('b8').active && !g.breakShot,'8 on break respots');
+  ok(g.phase==='aim' && !g.matchResult,'8 on break never ends match');
+  if (first==='b1') ok(g.activePlayer===0 && g.breakEightChoice,'legal break gives breaker choice');
+  else ok(g.activePlayer===1 && g.breakFoulChoice && g.ballInHand && g.kitchenOnly,'illegal first hit gives opponent choice');
+  ok(g.rebreakFromFoul() && g.breakShot && !g.ballInHand && !g.breakEightChoice && !g.breakFoulChoice,'rebreak restarts and clears choice');
+}
 
 if(fails.length){console.error('FAILURES',fails);process.exit(1);} console.log('BREAK RULE TESTS PASSED');

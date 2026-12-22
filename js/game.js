@@ -18,13 +18,14 @@
   var AI_NAMES = {
     easy: '球房新手',
     normal: '职业陪练',
-    hard: '黑八高手'
+    hard: '黑八高手',
+    legend: '传奇球圣'
   };
   /* 金币经济默认值：CONFIG.economy 缺失/不完整时回退（保证单测可独立运行）。
    * 一切金币变动都只用于游戏内购买球杆，不接任何支付/广告。 */
   var DEFAULT_ECONOMY = {
-    matchWin: { easy: 80, normal: 140, hard: 240 },
-    matchLoss: { easy: 30, normal: 45, hard: 70 },
+    matchWin: { easy: 80, normal: 140, hard: 240, legend: 400 },
+    matchLoss: { easy: 30, normal: 45, hard: 70, legend: 100 },
     pvpWin: 60,
     levelWinRepeatRate: 0.30,
     levelLoss: 40,
@@ -47,12 +48,14 @@
       matchWin: {
         easy: finiteNumber(w.easy, dw.easy),
         normal: finiteNumber(w.normal, dw.normal),
-        hard: finiteNumber(w.hard, dw.hard)
+        hard: finiteNumber(w.hard, dw.hard),
+        legend: finiteNumber(w.legend, dw.legend)
       },
       matchLoss: {
         easy: finiteNumber(l.easy, dl.easy),
         normal: finiteNumber(l.normal, dl.normal),
-        hard: finiteNumber(l.hard, dl.hard)
+        hard: finiteNumber(l.hard, dl.hard),
+        legend: finiteNumber(l.legend, dl.legend)
       },
       pvpWin: finiteNumber(e.pvpWin, DEFAULT_ECONOMY.pvpWin),
       levelWinRepeatRate: finiteNumber(e.levelWinRepeatRate, DEFAULT_ECONOMY.levelWinRepeatRate),
@@ -73,7 +76,7 @@
     this.onGameOver = opts.onGameOver || function () {};
     this.onPauseChange = opts.onPauseChange || function () {};
     this.onTurnTimeout = opts.onTurnTimeout || function () {};
-    this.onGameOver = opts.onGameOver || function () {};
+    this.withSave = opts.withSave || function (fn) { return fn(); };
     this._suppressNet = false;
     this.save = opts.save || this.defaultSave();
     this.persist = opts.persist || function () {};
@@ -103,6 +106,9 @@
     this.spinX = 0;
     this.spinY = 0;
     this.ballInHand = false;
+    this.kitchenOnly = false;
+    this.breakFoulChoice = false;
+    this.breakEightChoice = false;
     this.cuePreview = null;
     // 自由球放好之后还能再抓起来调整；cueDragging 表示正被手指/鼠标拖着
     this.ballReAdjust = false;
@@ -137,7 +143,8 @@
       cleared: {},
       ownedCues: ['oak'],
       equipped: 'oak',
-      settings: { guide: true, sound: true },
+      unlockedEmotes: ['like', 'sad'],
+      settings: { guide: true, sound: true, chatMuted: false },
       record: { wins: 0, losses: 0, matches: 0 },
       createdAt: Date.now()
     };
@@ -213,6 +220,51 @@
     this.emit('cue', this.getState());
     this.emit('toast', { text: '已装备 · ' + cue.name, type: 'good' });
     if (this.audio) this.audio.ui();
+    return true;
+  };
+
+  Game.prototype.findEmote = function (id) {
+    var list = C.emotes || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  };
+
+  Game.prototype.isEmoteUnlocked = function (id) {
+    var em = this.findEmote(id);
+    if (!em) return false;
+    if ((em.price || 0) <= 0) return true;
+    var owned = this.save && this.save.unlockedEmotes;
+    return Array.isArray(owned) && owned.indexOf(id) >= 0;
+  };
+
+  Game.prototype.canBuyEmote = function (id) {
+    var em = this.findEmote(id);
+    if (!em) return { ok: false, reason: 'missing' };
+    if (this.isEmoteUnlocked(id)) return { ok: false, reason: 'owned' };
+    var coins = finiteNumber(this.save && this.save.coins, 0);
+    if (coins < em.price) return { ok: false, reason: 'coins', need: em.price };
+    return { ok: true };
+  };
+
+  Game.prototype.buyEmote = function (id) {
+    var res = this.canBuyEmote(id);
+    if (!res.ok) {
+      this.emit('toast', {
+        text: res.reason === 'coins'
+          ? '金币不足，还差 ' + (res.need - finiteNumber(this.save && this.save.coins, 0)) + ' 金币'
+          : '已解锁该互动表情',
+        type: 'foul'
+      });
+      return false;
+    }
+    var em = this.findEmote(id);
+    if (!Array.isArray(this.save.unlockedEmotes)) this.save.unlockedEmotes = ['like', 'sad'];
+    this.save.coins = finiteNumber(this.save.coins, 0) - em.price;
+    if (this.save.unlockedEmotes.indexOf(id) < 0) this.save.unlockedEmotes.push(id);
+    this.persist(this.save);
+    this.emit('save', this.save);
+    this.emit('toast', { text: '已解锁互动表情 · ' + em.name, type: 'good' });
+    if (this.audio && this.audio.emoteHit) this.audio.emoteHit('flower');
     return true;
   };
 
@@ -305,12 +357,21 @@
     this.difficulty = difficulty || 'normal';
     this.level = null;
     this.paused = false;
+    this._onlinePaused = false;
+    this._awaitingSync = false;
+    this.ai = { stage: 'idle', t: 0, plan: null };
+    this.shotCtx = null;
+    this.onlineMatchId = null;
+    this._suppressNet = false;
     this.time = 0;
     this.breakShot = true;
     this.openTable = true;
     this.ballInHand = false;
+    this.kitchenOnly = false;
+    this.breakFoulChoice = false;
+    this.breakEightChoice = false;
     this.freeBallSeat = -1;
-    this.turnTime = 0; this._turnTimedOut = false;
+    this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
     this.cuePreview = null;
     this.ballReAdjust = false;
     this.cueDragging = false;
@@ -366,6 +427,11 @@
     this.time = 0;
     this.breakShot = false;
     this.openTable = true;
+    this.kitchenOnly = this.breakFoulChoice = this.breakEightChoice = false;
+    this.freeBallSeat = -1;
+    this._suppressNet = this._awaitingSync = this._onlinePaused = false;
+    this.ai = { stage: 'idle', t: 0, plan: null };
+    this.shotCtx = this.onlineMatchId = null;
     this.ballInHand = !!level.ballInHand;
     this.cuePreview = null;
     this.ballReAdjust = false;
@@ -399,8 +465,10 @@
   };
 
   Game.prototype.restart = function () {
+    if (this.mode === 'online') return false;
     if (this.mode === 'level' && this.level) this.startLevel(this.level.id);
     else this.startMatch(this.mode || 'ai', this.difficulty);
+    return true;
   };
 
   Game.prototype.quitToMenu = function () {
@@ -411,6 +479,9 @@
     this.players = [];
     this.activePlayer = 0;
     this.ballInHand = false;
+    this.kitchenOnly = false;
+    this.breakFoulChoice = false;
+    this.breakEightChoice = false;
     this.cuePreview = null;
     this.ballReAdjust = false;
     this.cueDragging = false;
@@ -430,27 +501,33 @@
     for (var i = 0; i < this.world.balls.length; i++) {
       var b = this.world.balls[i];
       balls.push({id: b.id, number: b.number, kind: b.kind, color: b.color,
-        x: +b.x.toFixed(9), y: +b.y.toFixed(9), vx: +b.vx.toFixed(9), vy: +b.vy.toFixed(9),
+        x: b.x, y: b.y, vx: b.vx, vy: b.vy, pocketIndex: b.pocketIndex,
         active: !!b.active, pocketed: !!b.pocketed, spinX: b.spinX || 0, spinY: b.spinY || 0, rotation: b.rotation || 0});
     }
     var pl = [];
     for (var k = 0; k < this.players.length; k++) pl.push({group: this.players[k].group || null});
-    return {v: 1, balls: balls, players: pl, activePlayer: this.activePlayer,
-      openTable: !!this.openTable, ballInHand: !!this.ballInHand, freeBallSeat: this.freeBallSeat == null ? -1 : this.freeBallSeat, breakShot: !!this.breakShot,
+    return {v: 2, balls: balls, players: pl, activePlayer: this.activePlayer,
+      ballReAdjust: !!this.ballReAdjust, moving: !this.world.allStopped(),
+      openTable: !!this.openTable, ballInHand: !!this.ballInHand, kitchenOnly: !!this.kitchenOnly,
+      breakFoulChoice: !!this.breakFoulChoice, breakEightChoice: !!this.breakEightChoice,
+      freeBallSeat: this.freeBallSeat == null ? -1 : this.freeBallSeat, breakShot: !!this.breakShot,
       shots: this.shots, shotsByPlayer: this.shotsByPlayer.slice(), fouls: this.fouls.slice(),
       matchResult: this.matchResult ? {winner: this.matchResult.winner, reason: this.matchResult.reason} : null};
   };
 
   Game.prototype.applyState = function (s) {
-    if (!s || !s.balls || !this.world) return false;
+    // 只接收静止检查点。运动中的杆必须从发杆前的检查点和有效参数重放。
+    if (!s || s.moving || !Array.isArray(s.balls) || !this.world) return false;
     var byId = {};
     for (var i = 0; i < s.balls.length; i++) byId[s.balls[i].id] = s.balls[i];
     for (var j = 0; j < this.world.balls.length; j++) {
       var b = this.world.balls[j], src = byId[b.id];
       if (!src) continue;
-      b.x = src.x; b.y = src.y; b.vx = src.vx; b.vy = src.vy;
+      this.world.stopBall(b);
+      b.x = src.x; b.y = src.y;
+      b.pocketIndex = src.pocketIndex == null ? null : src.pocketIndex;
       b.active = !!src.active; b.pocketed = !!src.pocketed;
-      b.spinX = src.spinX || 0; b.spinY = src.spinY || 0;
+
       if (typeof src.rotation === "number") b.rotation = src.rotation;
     }
     if (s.players) for (var k = 0; k < this.players.length && k < s.players.length; k++)
@@ -464,12 +541,21 @@
       this.ballInHand = !!s.ballInHand;
     }
     this.breakShot = !!s.breakShot;
+    this.kitchenOnly = !!s.kitchenOnly;
+    this.breakFoulChoice = !!s.breakFoulChoice;
+    this.breakEightChoice = !!s.breakEightChoice;
     if (typeof s.shots === "number") this.shots = s.shots;
     if (s.shotsByPlayer) this.shotsByPlayer = s.shotsByPlayer.slice();
     if (s.fouls) this.fouls = s.fouls.slice();
     this.matchResult = s.matchResult ? {winner: s.matchResult.winner, reason: s.matchResult.reason} : null;
     this.phase = s.matchResult ? "over" : "aim";
-    this.charging = false; this.ballReAdjust = false; this.cueDragging = false; this.cuePreview = null;
+    this._suppressNet = this._awaitingSync = false;
+    this.world.events.length = 0;
+    this.charging = this.cueDragging = false; this.cuePreview = null;
+    this.chargeT = this.power = 0; this._chargeManual = null;
+    this.ballReAdjust = !!s.ballReAdjust && this.isHumanTurn();
+    this.resetSpin();
+    this.faceNearestTarget();
     this.emit("hud", this.getState());
     return true;
   };
@@ -478,7 +564,7 @@
     if (this.mode === 'level') return true;
     // 在线对战：只有轮到本机座位时才允许操作（座位映射由 main.js 设置）
     if (this.mode === 'online' && typeof this.onlineSeat === 'number') {
-      return this.activePlayer === this.onlineSeat;
+      return !this._onlinePaused && !this._awaitingSync && this.activePlayer === this.onlineSeat;
     }
     var p = this.players[this.activePlayer];
     return !!p && !p.isAI;
@@ -490,7 +576,7 @@
 
   Game.prototype.canShoot = function () {
     // 在线对战：对手重连等待期间禁止出杆
-    if (this.mode === 'online' && this._onlinePaused) return false;
+    if (this.cueDragging) return false;
     return this.phase === 'aim' && !this.paused && this.world && this.world.allStopped() &&
       !this.ballInHand && this.isHumanTurn() && !this.charging;
   };
@@ -529,15 +615,17 @@
     this.aimAngle = ang;
   };
 
-  /* 袋口黏滞：当瞄准角正好落在“母球—假想球—目标球—袋口”的合法进球线上时，
-   * 把目标角轻推到精确值，并保留一小段回滞，便于微调。球杆的 aim 越高，窗口越宽。 */
+  /* 袋口黏滞：桌面端鼠标直接 1:1 跟手、不强行吸附（避免微调角度时被吸歪或卡住）；
+   * 仅触屏设备保留轻微黏滞窗口，便于手指粗调进袋线。 */
   Game.prototype._assistAim = function (raw) {
+    var isTouch = typeof document !== 'undefined' && document.body && document.body.classList.contains('touch-device');
+    if (!isTouch) { this._aimSnap = null; return raw; }
     var cue = this.world ? this.world.getBall('cue') : null;
     if (!cue || cue.active === false) { this._aimSnap = null; return raw; }
     var cueAim = (this.cue && this.cue.aim) ? this.cue.aim : 1;
-    var tol = U.clamp(0.008 + (cueAim - 1) * 0.055, 0.007, 0.021);
+    var tol = U.clamp(0.004 + (cueAim - 1) * 0.025, 0.0035, 0.008);
     if (this._aimSnap) {
-      if (Math.abs(U.angleDiff(raw, this._aimSnap.raw)) < tol * 1.45) return this._aimSnap.angle;
+      if (Math.abs(U.angleDiff(raw, this._aimSnap.raw)) < tol * 1.15) return this._aimSnap.angle;
       this._aimSnap = null;
     }
     var targets = this.getTargetIds(this.players[this.activePlayer]);
@@ -627,8 +715,7 @@
     this._chargeManual = null;
     var power = Math.max(C.settings.minPower, this.power);
     this.emit('charge', false);
-    this.shoot(power, this.spinX, this.spinY);
-    return true;
+    return this.shoot(power, this.spinX, this.spinY);
   };
 
   Game.prototype.setSpin = function (sx, sy) {
@@ -641,23 +728,17 @@
     this.emit('spin', { x: this.spinX, y: this.spinY });
   };
 
-  /* 在线对战：执行对手的一杆（用完全相同的 shoot 路径，保证物理一致） */
-  Game.prototype.applyRemoteShot = function (p) {
-    if (!p || this.phase !== 'aim') return false;
-    var cue = this.world && this.world.getBall('cue');
-    if (typeof p.cueX === 'number' && typeof p.cueY === 'number' && cue) {
-      cue.x = p.cueX; cue.y = p.cueY; cue.vx = 0; cue.vy = 0;
-      this.ballInHand = false;
-    }
-    this.aimAngle = p.angle;
-    this.aimTargetAngle = p.angle;
-    this.aimSnap = null;
-    // 远端一杆走完整物理+规则流程；结算时 onStateSettled 会报告最终 activePlayer，
-    // 两端因物理确定性会得到相同结果，无需手动设置回合。
-    this._suppressNet = true;
-    var ok = this.shoot(p.power, p.spinX, p.spinY);
-    if (!ok) this._suppressNet = false;
-    return ok;
+  /* 服务端保存的有效参数已经包含球杆加成。重连出杆者负责补交结算，
+   * 另一端只回放；两者都不能再次发杆、加成或重复递增杆数。 */
+  Game.prototype.applyRemoteShot = function (p, resumeShooter) {
+    if (!p || !this.world) return false;
+    if (p.snapshot && !this.applyState(p.snapshot)) return false;
+    if (this.phase !== 'aim') return false;
+    this.aimAngle = this.aimTargetAngle = p.angle;
+    this._aimSnap = null;
+    this._suppressNet = !resumeShooter;
+    this.executeShot(p.power, p.spinX, p.spinY, p.power);
+    return true;
   };
 
   Game.prototype.resetSpin = function () {
@@ -671,14 +752,33 @@
     if (this.ballInHand) return false;
     var cue = this.world.getBall('cue');
     if (!cue || cue.active === false) return false;
+    if (this.mode === 'online' && (!this.isHumanTurn() || this.cueDragging)) return false;
     var cdef = this.cue || C.cues[0];
     var shotPower = U.clamp(power * cdef.power, 0.03, 1);
     var sx = U.clamp((spinX == null ? this.spinX : spinX) * cdef.spin, -1, 1);
     var sy = U.clamp((spinY == null ? this.spinY : spinY) * cdef.spin, -1, 1);
 
+    // Shift 微调可跨过 ±π，网络发杆和本地执行须使用同一个规范角。
+    if (this.mode === 'online' && Math.abs(this.aimAngle) > Math.PI) {
+      this.aimAngle = this.aimTargetAngle = Math.atan2(Math.sin(this.aimAngle), Math.cos(this.aimAngle));
+    }
+    if (this.mode === 'online' && this.onLocalShot({
+      angle: this.aimAngle, power: shotPower, spinX: sx, spinY: sy,
+      cueX: cue.x, cueY: cue.y, snapshot: this.exportState()
+    }) === false) return false;
+    this.executeShot(shotPower, sx, sy, power);
+    return true;
+  };
+
+  Game.prototype.executeShot = function (shotPower, sx, sy, power) {
     var shooter = this.players[this.activePlayer] || { group: null };
     var preGroup = shooter.group || null;
     var preGroupCleared = preGroup ? this.countGroup(preGroup) === 0 : false;
+    this.freeBallSeat = -1;
+    this.ballInHand = false;
+    this.kitchenOnly = false;
+    this.breakFoulChoice = false;
+    this.breakEightChoice = false;
 
     this.shotCtx = {
       firstHitId: null,
@@ -721,16 +821,7 @@
     this.ai.stage = 'done';
     if (this.audio) this.audio.cueHit(power);
     this.emit('shot', { power: power, effective: shotPower, angle: this.aimAngle, spinX: sx, spinY: sy });
-    if (!this._suppressNet) {
-      var cueNow = this.world.getBall('cue');
-      this.onLocalShot({
-        angle: this.aimAngle, power: shotPower, spinX: sx, spinY: sy,
-        cueX: this.ballInHand && cueNow ? cueNow.x : null,
-        cueY: this.ballInHand && cueNow ? cueNow.y : null
-      });
-    }
     this.emit('hud', this.getState());
-    return true;
   };
 
   /* ---------------------------------- 位置合法性 ---------------------------------- */
@@ -739,6 +830,7 @@
     var R = C.table.ballRadius;
     var m = R + 0.004;
     if (x < m || x > C.table.width - m || y < m || y > C.table.height - m) return false;
+    if (this.kitchenOnly && x > C.table.width * 0.25) return false;
     var balls = this.world.balls;
     for (var i = 0; i < balls.length; i++) {
       var b = balls[i];
@@ -832,7 +924,12 @@
     if (this.phase !== 'aim' || !this.ballInHand || this.paused) return false;
     // 在线对战：摆自由球也必须轮到自己（防止非回合方抢摆）
     if (!this.isHumanTurn()) return false;
-    if (!this.isValidCuePos(x, y)) return false;
+    if (!this.isValidCuePos(x, y)) {
+      if (this.kitchenOnly && x > C.table.width * 0.25) {
+        this.emit('toast', { text: '开球违例 · 请在开球线左侧摆放母球', type: 'foul' });
+      }
+      return false;
+    }
     var cue = this.world.getBall('cue');
     if (!cue) return false;
     cue.active = true;
@@ -841,6 +938,8 @@
     cue.x = x; cue.y = y; cue.vx = 0; cue.vy = 0;
     cue.spinX = 0; cue.spinY = 0;
     this.ballInHand = false;
+    this.freeBallSeat = -1;
+    this.breakFoulChoice = false;
     // 放好之后保留“可再调整”状态：玩家不满意可以再按住母球拖一次
     this.ballReAdjust = true;
     this.cueDragging = false;
@@ -868,8 +967,14 @@
     if (!this.canGrabCue()) return false;
     var cue = this.world.getBall('cue');
     if (!cue) return false;
-    if (!this.isValidCuePos(x, y)) return false;
+    if (!this.isValidCuePos(x, y)) {
+      if (this.kitchenOnly && x > C.table.width * 0.25) {
+        this.emit('toast', { text: '开球违例 · 请在开球线左侧摆放母球', type: 'foul' });
+      }
+      return false;
+    }
     this.cueDragging = true;
+    this.breakFoulChoice = false;
     this.ballInHand = false;
     this.ballReAdjust = true;
     this.cuePreview = null;
@@ -897,7 +1002,10 @@
     if (!this.cueDragging) return false;
     this.cueDragging = false;
     this.ballReAdjust = true;
+    this.freeBallSeat = -1;
     this.faceNearestTarget();
+    var cue = this.world.getBall('cue');
+    if (!this._suppressNet) this.onCuePlaced({ cueX: cue.x, cueY: cue.y });
     this.emit('hud', this.getState());
     this.emit('toast', { text: '母球已放下 · 还能再按住拖动调整', type: 'good' });
     return true;
@@ -905,7 +1013,7 @@
 
   /* ---------------------------------- 主循环 ---------------------------------- */
   Game.prototype.update = function (dt) {
-    if (this.paused || this.phase === 'menu' || this.phase === 'over') return;
+    if (this.paused || (this.mode === 'online' && this._onlinePaused) || this.phase === 'menu' || this.phase === 'over') return;
     dt = Math.min(dt || 0, 0.05);
     this.time += dt;
     // 在线对战每杆限时（仅 aim 阶段且未暂停/未蓄力）
@@ -1047,11 +1155,6 @@
   Game.prototype.endShot = function () {
     if (this.mode === 'level') this.resolveLevelShot();
     else this.resolveMatchShot();
-    // 在线：若本端物理期间收到主机权威快照，结算后强制对齐
-    if (this.mode === "online" && this._pendingState) {
-      var s = this._pendingState; this._pendingState = null;
-      this.applyState(s);
-    }
   };
 
   /* ---------------------------------- 工具 ---------------------------------- */
@@ -1163,10 +1266,42 @@
     }
   };
 
+  Game.prototype.respotEightBall = function () {
+    if (!this.world) return;
+    var b8 = this.world.getBall('b8');
+    if (!b8) return;
+    var W = C.table.width, H = C.table.height, R = C.table.ballRadius;
+    var sx = W * 0.75, sy = H / 2;
+    var minD2 = Math.pow(2 * R + 0.0015, 2);
+    var fits = function (x, y, balls) {
+      if (x < R + 0.004 || x > W - R - 0.004 || y < R + 0.004 || y > H - R - 0.004) return false;
+      for (var i = 0; i < balls.length; i++) {
+        var b = balls[i];
+        if (!b.active || b.id === 'b8') continue;
+        var dx = b.x - x, dy = b.y - y;
+        if (dx * dx + dy * dy < minD2) return false;
+      }
+      return true;
+    };
+    var chosen = null;
+    for (var step = 0; step < 30; step++) {
+      var tx = sx + step * (R * 0.6);
+      if (fits(tx, sy, this.world.balls)) { chosen = { x: tx, y: sy }; break; }
+    }
+    if (!chosen) chosen = this.findSafeSpot(sx, sy);
+    b8.active = true;
+    b8.pocketed = false;
+    b8.pocketIndex = null;
+    b8.vx = 0; b8.vy = 0;
+    b8.spinX = 0; b8.spinY = 0;
+    b8.x = chosen.x; b8.y = chosen.y;
+  };
+
   /* ---------------------------------- 八球结算 ---------------------------------- */
   Game.prototype.resolveMatchShot = function () {
     this.freeBallSeat = -1;   // 每杆先清空；仅本杆犯规才重新设置
     var ctx = this.shotCtx;
+    var shooterIdx = this.activePlayer;
     var shooter = this.players[this.activePlayer];
     var opponentIdx = 1 - this.activePlayer;
     var potted = ctx.potted || [];
@@ -1175,23 +1310,39 @@
     var eightPotted = false;
     for (var j = 0; j < pottedObj.length; j++) if (pottedObj[j].number === 8) eightPotted = true;
 
-    // 开球黑八：重新摆球
+    // 中八开球进黑8：将黑8重置到置球点；若无犯规算有效开球，开球方可选继续击打或重新开球；若母球落袋等犯规则对手自由球
     if (ctx.isBreak && eightPotted) {
-      this.breakShot = true;
-      this.ballInHand = false;
-      this.world = this.buildMatchWorld();
-      this.phase = 'aim';
-      this.resetSpin();
-      this.faceNearestTarget();
-      this.emit('hud', this.getState());
-      this.emit('toast', { text: '开球黑八 · 重新摆球，仍由你开球', type: 'good' });
-      this.emit('turn', { player: this.activePlayer, name: shooter.name, isAI: shooter.isAI, break: true });
-      if (shooter.isAI) this.startAITurn();
-      return;
+      this.respotEightBall();
+      var breakEightFoul = !!(ctx.cuePotted || !ctx.firstHitId || this.foulOnFirstHit(ctx));
+      if (!breakEightFoul) {
+        this.breakShot = false;
+        this.openTable = true;
+        this.ballInHand = false;
+        this.kitchenOnly = false;
+        this.breakFoulChoice = false;
+        this.breakEightChoice = !shooter.isAI;
+        this.phase = 'aim';
+        this.charging = false; this.chargeT = 0; this.power = 0;
+        this.resetSpin();
+        this.ai = { stage: 'idle', t: 0, plan: null };
+        this.faceNearestTarget();
+        this.ensureCueSafe();
+        this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
+        this.emit('hud', this.getState());
+        if (this._suppressNet) {
+          this._suppressNet = false;
+        } else {
+          this.onStateSettled({ activePlayer: this.activePlayer, over: false, winner: null, snapshot: this.exportState() });
+        }
+        this.emit('toast', { text: '开球进黑8 · 黑8已重置，可选择继续击打或重新开球', type: 'good' });
+        this.emit('turn', { player: this.activePlayer, prevPlayer: shooterIdx, name: shooter.name, isAI: shooter.isAI, switched: false });
+        if (shooter.isAI) this.startAITurn();
+        return;
+      }
     }
 
     // 黑八落袋
-    if (eightPotted) {
+    if (eightPotted && !ctx.isBreak) {
       var legalWin = !ctx.cuePotted && ctx.preGroupCleared && ctx.firstHitId === 'b8' && !this.foulOnFirstHit(ctx);
       if (legalWin) this.finishMatch(this.activePlayer, '清台后打进黑八');
       else this.finishMatch(opponentIdx, ctx.cuePotted ? '对手击打黑八时母球落袋' : '黑八提前落袋');
@@ -1206,12 +1357,12 @@
       reason = ctx.preGroup ? (ctx.preGroupCleared ? '先碰到了非黑八球' : '先碰到了非本方球') : '开台时先碰到黑八';
     }
 
-    // 开球有效性：无进球时至少两球吃库
+    // 中八开球规则：需至少 1 颗目标球进袋或 4 颗目标球碰库，否则算开球违例
     if (!foul && ctx.isBreak && pottedObj.length === 0) {
       var railCount = ctx.railBalls ? Object.keys(ctx.railBalls).length : 0;
-      if (railCount < 2) {
+      if (railCount < 4) {
         foul = true;
-        reason = '开球无效 · 至少两球吃库（实际 ' + railCount + ' 球）';
+        reason = '开球违例 · 需至少1球进袋或4球碰库（实际 ' + railCount + ' 球）';
       }
     }
 
@@ -1245,7 +1396,18 @@
     var switched = false;
     if (foul) {
       this.fouls[this.activePlayer] = (this.fouls[this.activePlayer] || 0) + 1;
-      var foulWho = (this.mode === 'online' && typeof this.onlineSeat === 'number') ? (opponentIdx === this.onlineSeat ? '你' : '对手') : '对手'; this.emit('toast', { text: '犯规 · ' + reason + ' · ' + foulWho + '自由球', type: 'foul' });
+      var oppIsAI = !!(this.players[opponentIdx] && this.players[opponentIdx].isAI);
+      var isBreakFoul = !!ctx.isBreak;
+      this.kitchenOnly = isBreakFoul;
+      this.breakFoulChoice = isBreakFoul && !oppIsAI;
+      var foulWho = (this.mode === 'online' && typeof this.onlineSeat === 'number') ? (opponentIdx === this.onlineSeat ? '你' : '对手') : '对手';
+      this.emit('toast', {
+        text: isBreakFoul
+          ? ('犯规 · ' + reason + ' · ' + foulWho + (oppIsAI ? '线后自由球' : '可选择重开或线后自由球'))
+          : ('犯规 · ' + reason + ' · ' + foulWho + '自由球'),
+        type: 'foul',
+        targetSeat: opponentIdx
+      });
       this.activePlayer = opponentIdx;
       switched = true;
       this.freeBallSeat = opponentIdx;
@@ -1264,7 +1426,8 @@
           : this.players[opponentIdx].name;
       this.emit('toast', {
         text: (pottedObj.length ? '未进本方球' : '未进球') + ' · 轮到 ' + who,
-        type: 'info'
+        type: 'info',
+        targetSeat: opponentIdx
       });
     }
 
@@ -1275,12 +1438,13 @@
     this.resetSpin();
     this.ai = { stage: 'idle', t: 0, plan: null };
     this.faceNearestTarget();
-    if (!this.ballInHand) this.ensureCueSafe();
+    if (!foul) this.ensureCueSafe();
 
     if (this.audio && switched && !foul) this.audio.ui();
-    this.turnTime = 0; this._turnTimedOut = false;
+    this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
     var newPlayer = this.players[this.activePlayer];
     this.emit('hud', this.getState());
+    var wasSuppressed = !!this._suppressNet;
     if (this._suppressNet) {
       this._suppressNet = false;
     } else {
@@ -1288,6 +1452,8 @@
     }
     this.emit('turn', {
       player: this.activePlayer,
+      prevPlayer: shooterIdx,
+      isRemote: wasSuppressed,
       name: newPlayer.name,
       isAI: newPlayer.isAI,
       switched: switched,
@@ -1295,6 +1461,33 @@
       reason: reason
     });
     if (newPlayer.isAI) this.startAITurn();
+  };
+
+  Game.prototype.rebreakFromFoul = function () {
+    if (this.phase !== 'aim' || (!this.breakFoulChoice && !this.breakEightChoice) || !this.isHumanTurn()) return false;
+    this.breakFoulChoice = false;
+    this.breakEightChoice = false;
+    this.kitchenOnly = false;
+    this.ballInHand = false;
+    this.freeBallSeat = -1;
+    this.ballReAdjust = false;
+    this.cueDragging = false;
+    this.cuePreview = null;
+    this.breakShot = true;
+    this.world = this.buildMatchWorld();
+    this.resetSpin();
+    this.faceNearestTarget();
+    this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
+    var p = this.players[this.activePlayer] || { name: '你', isAI: false };
+    this.emit('hud', this.getState());
+    this.emit('toast', { text: '已选择重新开球', type: 'good' });
+    if (this._suppressNet) {
+      this._suppressNet = false;
+    } else {
+      this.onStateSettled({ activePlayer: this.activePlayer, over: false, winner: null, snapshot: this.exportState(), rebreak: true });
+    }
+    this.emit('turn', { player: this.activePlayer, name: p.name, isAI: p.isAI, break: true, switched: false });
+    return true;
   };
 
   Game.prototype.foulOnFirstHit = function (ctx) {
@@ -1318,20 +1511,32 @@
     var cleared = this.activeObjectCount() === 0;
 
     this.breakShot = false;
-    // 母球 scratch 优先于清台/打满杆数/干扰球结算：同杆犯规不算清台。
+    // 干扰球是无条件失败；若最后目标与白球同落，在原关卡点位附近复位
+    // 本杆目标，再给自由球，避免下一杆没有目标也能通关。
+    if (blockerPotted.length) {
+      this.finishLevel(false, '花色干扰球进袋');
+      this.emit('toast', { text: '花色干扰球进袋 · 本关失败', type: 'foul' });
+      return;
+    }
     if (ctx.cuePotted) {
-      this.emit('toast', { text: '母球落袋 · 自由摆球', type: 'foul' });
-      this.enterBallInHand();
       if (this.shots >= level.maxShots) {
         this.finishLevel(false);
         return;
       }
-    } else if (blockerPotted.length) {
-      this.finishLevel(false);
-      this.emit('toast', { text: '花色干扰球进袋 · 本关失败', type: 'foul' });
-      return;
+      if (cleared) {
+        for (var j = 0; j < level.balls.length; j++) {
+          var def = level.balls[j], target = this.world.getBall('b' + def.number);
+          if (!target || objPotted.indexOf(target) < 0) continue;
+          var pos = this.findSafeSpot(def.x, def.y);
+          this.world.stopBall(target);
+          target.x = pos.x; target.y = pos.y;
+          target.active = true; target.pocketed = false; target.pocketIndex = null;
+        }
+      }
+      this.emit('toast', { text: cleared ? '母球落袋 · 本杆目标球复位，请自由摆球' : '母球落袋 · 自由摆球', type: 'foul' });
+      this.enterBallInHand();
     }
-    if (!ctx.cuePotted && cleared && this.shots <= level.maxShots) {
+    if (!ctx.cuePotted && cleared && objPotted.length && this.shots <= level.maxShots) {
       this.finishLevel(true);
       return;
     } else if (this.shots >= level.maxShots) {
@@ -1360,12 +1565,18 @@
     this.emit('hud', this.getState());
   };
 
-  Game.prototype.finishLevel = function (success) {
-    var level = this.level;
+  Game.prototype.finishLevel = function (success, reason) {
+    if (this.phase === 'over') return;
+    this.phase = 'over';
+    // 等待跨标签存档锁时玩家可能已经离开本局，结算只读本局数据。
+    this.withSave(this.rewardLevel.bind(this, success, reason, this.level, this.shots, this.world));
+  };
+
+  Game.prototype.rewardLevel = function (success, reason, level, shots, world) {
     var eco = economy();
     var stars = 0;
     if (success) {
-      stars = this.shots <= level.par ? 3 : (this.shots <= level.par + 2 ? 2 : 1);
+      stars = shots <= level.par ? 3 : (shots <= level.par + 2 ? 2 : 1);
     }
     var prevStars = (this.save.stars && this.save.stars[level.id]) || 0;
     var firstClear = success && prevStars === 0;
@@ -1392,24 +1603,23 @@
         var rewardCue = this.findCue(rewardCueId);
         if (rewardCue && this.save.ownedCues.indexOf(rewardCueId) < 0) {
           this.save.ownedCues.push(rewardCueId);
-          this.persist(this.save);
-          this.emit('save', this.save);
           cueReward = { id: rewardCue.id, name: rewardCue.name };
         } else if (rewardCue && rewardCue.price > 0) {
           // 已提前购买：返还一半金币作为首通补偿
           cueRewardCoins = Math.round(rewardCue.price * 0.5);
           this.save.coins = (this.save.coins || 0) + cueRewardCoins;
-          this.persist(this.save);
-          this.emit('save', this.save);
         }
       }
     }
+    this.persist(this.save);
+    this.emit('save', this.save);
+    if (this.world !== world) return;
     this.levelResult = {
-      success: success,
+      success: success, reason: reason || '',
       stars: stars,
       coins: coins,
       coinsDelta: coinsDelta,
-      shots: this.shots,
+      shots: shots,
       par: level.par,
       maxShots: level.maxShots,
       firstClear: firstClear,
@@ -1418,10 +1628,7 @@
       cueReward: cueReward,
       cueRewardCoins: cueRewardCoins
     };
-    this.phase = 'over';
     this.charging = false;
-    this.persist(this.save);
-    this.emit('save', this.save);
     this.emit('hud', this.getState());
     this.emit('levelOver', this.levelResult);
     // Failure must also sound when the game began from a direct level card/API path.
@@ -1431,20 +1638,35 @@
     }
   };
 
-  Game.prototype.finishMatch = function (winnerIdx, reason) {
+  Game.prototype.finishMatch = function (winnerIdx, reason, confirmed) {
+    if (this.phase === 'over' || (winnerIdx !== 0 && winnerIdx !== 1)) return;
+    if (this.mode === 'online' && !confirmed) {
+      // 本地判定只是提案。回放端不能上报，双方均须收到同一终局确认才结算。
+      this.phase = 'aim';
+      this._awaitingSync = true;
+      if (!this._suppressNet) this.onGameOver({ winner: winnerIdx, reason: reason, snapshot: this.exportState() });
+      this._suppressNet = false;
+      return;
+    }
     this.phase = 'over';
-    this.charging = false;
-    var winner = this.players[winnerIdx];
+    this._awaitingSync = this._suppressNet = false;
+    this.withSave(this.rewardMatch.bind(this, winnerIdx, reason, {
+      world: this.world, mode: this.mode, difficulty: this.difficulty,
+      onlineMatchId: this.onlineMatchId, onlineSeat: this.onlineSeat
+    }));
+  };
+
+  Game.prototype.rewardMatch = function (winnerIdx, reason, match) {
     var eco = economy();
     var humanWon = false;
     var coinsDelta = 0;
     var coins = 0;
-    if (this.mode === 'ai') {
+    if (match.mode === 'ai') {
       humanWon = winnerIdx === 0;
       if (!this.save.record) this.save.record = { wins: 0, losses: 0, matches: 0 };
       this.save.record.matches = (this.save.record.matches || 0) + 1;
-      var winAmount = eco.matchWin[this.difficulty];
-      var lossAmount = eco.matchLoss[this.difficulty];
+      var winAmount = eco.matchWin[match.difficulty];
+      var lossAmount = eco.matchLoss[match.difficulty];
       if (winAmount == null) winAmount = eco.matchWin.normal;
       if (lossAmount == null) lossAmount = eco.matchLoss.normal;
       if (humanWon) {
@@ -1455,17 +1677,23 @@
         coinsDelta = -lossAmount;
       }
       coins = this.applyCoins(coinsDelta);
-      this.persist(this.save);
-      this.emit('save', this.save);
-    } else if (this.mode === 'pvp' || this.mode === 'online') {
-      // 本地双人共用一份存档：胜者加金币，败者不扣
+    } else if (match.mode === 'pvp' || match.mode === 'online') {
       // pvp 本地共用存档：谁赢都给这份存档加金币；online 只有本机座位赢才加
-      if (this.mode === "online" && winnerIdx !== this.onlineSeat) coinsDelta = -Math.round(eco.pvpWin / 2);
+      if (match.mode === "online" && winnerIdx !== match.onlineSeat) coinsDelta = -Math.round(eco.pvpWin / 2);
       else coinsDelta = eco.pvpWin;
+      if (match.mode === 'online' && match.onlineMatchId) {
+        var key = match.onlineMatchId + ':' + match.onlineSeat;
+        var receipts = this.save.onlineResults || [];
+        if (receipts.indexOf(key) >= 0) coinsDelta = 0;
+        else this.save.onlineResults = receipts.concat(key).slice(-16);
+      }
       coins = this.applyCoins(coinsDelta);
-      this.persist(this.save);
-      this.emit('save', this.save);
     }
+    this.persist(this.save);
+    this.emit('save', this.save);
+    if (this.world !== match.world) return;
+    this.charging = false;
+    var winner = this.players[winnerIdx];
     this.matchResult = {
       winner: winnerIdx,
       winnerName: winner ? winner.name : '',
@@ -1478,9 +1706,6 @@
     this.paused = false;
     this.emit('hud', this.getState());
     this.emit('matchOver', this.matchResult);
-    if (this.mode === "online" && !this._suppressNet && this.onGameOver) {
-      this.onGameOver({ winner: winnerIdx, reason: reason, snapshot: this.exportState() });
-    }
     if (this.audio) {
       if (this.mode === 'online') {
         // 在线：按本机座位判定，赢家放胜利音、输家放失败音
@@ -1535,7 +1760,6 @@
   };
 
   Game.prototype.updateAI = function (dt) {
-    var self = this;
     this.ai.t += dt;
     if (this.ai.stage === 'think') {
       if (this.ai.t < 0.55) return;
@@ -1550,13 +1774,14 @@
             targetIds: this.getTargetIds(p),
             difficulty: this.difficulty,
             ballInHand: this.ballInHand,
-            maxTimeMs: 250,
+            kitchenOnly: !!this.kitchenOnly,
+            isBreak: !!this.breakShot,
+            maxTimeMs: this.difficulty === 'legend' ? 300 : 250,
             // 出杆时 power/spin 会乘上球杆系数，AI 必须按同一套系数反算，
             // 否则换成力量型/球感型球杆后力度整体偏小，球会停在袋口。
             cuePower: aiCue.power || 1,
             cueSpin: aiCue.spin || 1
           };
-          if (plan && plan.placement) { /* noop */ }
           plan = Pool.AI.chooseShot(this.world, opts);
         }
       } catch (e) {
@@ -1616,7 +1841,7 @@
 
   /* ---------------------------------- 暂停 / 状态 ---------------------------------- */
   Game.prototype.pause = function () {
-    if (this.phase === 'menu' || this.phase === 'over') return false;
+    if (this.phase === 'menu' || this.phase === 'over' || this.paused || (this.mode === 'online' && this._onlinePaused)) return false;
     this.paused = true;
     this.charging = false;
     this.chargeT = 0;
@@ -1693,6 +1918,9 @@
       targetIds: targetIds,
       remaining: this.mode === 'level' ? this.activeObjectCount() : targetIds.length,
       ballInHand: this.ballInHand,
+      kitchenOnly: this.kitchenOnly,
+      breakFoulChoice: this.breakFoulChoice,
+      breakEightChoice: this.breakEightChoice,
       ballReAdjust: this.ballReAdjust,
       cueDragging: this.cueDragging,
       aiThinking: this.phase === 'aim' && !this.isHumanTurn() && this.ai.stage === 'think',
@@ -1705,7 +1933,7 @@
       par: this.level ? this.level.par : null,
       // 关卡 HUD 进度（仅关卡模式；其他模式为 null）
       levelProgress: this.mode === 'level' && this.level ? {
-        total: this.level.balls ? this.level.balls.length : 0,
+        total: (this.levelTargetNumbers() || this.level.balls || []).length,
         remaining: this.activeObjectCount(),
         shotsLeft: Math.max(0, (this.level.maxShots || 0) - this.shots),
         par: this.level.par,

@@ -1,22 +1,15 @@
 /* 信令服务器集成测试：4 位纯数字房间 / 建房加入 / 出杆 / 换手 / 重连 / 销毁 */
-import { spawn } from 'node:child_process';
+import { startLocalWS } from './local_ws.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const WebSocket = require('../server/node_modules/ws');
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 18787;
-const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'pool-ws.mjs')], {
-  env: { ...process.env, POOL_WS_PORT: String(PORT), POOL_WS_HOST: '127.0.0.1', POOL_WS_NO_BUSY: '1' },
-  stdio: ['ignore','pipe','pipe']
-});
+const { proc, url } = await startLocalWS();
 let pass = 0, fail = 0; const bad = [];
 function ok(n,c,d){ if(c) pass++; else { fail++; bad.push(n+' :: '+(d||'')); } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function open() {
   return new Promise((res, rej) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
+    const ws = new WebSocket(url);
     const inbox = []; const waiters = [];
     ws.on('message', raw => { const m = JSON.parse(raw.toString()); const w = waiters.find(x => x.pred(m)); if (w) { waiters.splice(waiters.indexOf(w),1); clearTimeout(w.t); w.res(m); } else inbox.push(m); });
     ws.on('open', () => res({
@@ -31,7 +24,6 @@ function open() {
     ws.on('error', rej);
   });
 }
-await sleep(900);
 let A, B;
 try {
   A = await open(); B = await open();
@@ -73,10 +65,15 @@ try {
   A.send({ type: 'shot', version: 1, angle: 0.2, power: 0.6, spinX: 0, spinY: 0 });
   const shot2 = await B.next(m => m.type === 'opponent_shot');
   ok('进球继续：同一方再出杆被转发', shot2.version === 1 && !shot2._timeout, JSON.stringify(shot2));
-  // 7) 过期版本被拒
+  // 7) 滚球期间拒绝第二杆；结算后允许下一杆，但不能重复提交旧版本。
   await sleep(400);
   A.send({ type: 'shot', version: 2, angle: 0.2, power: 0.6, spinX: 0, spinY: 0 });
-  await B.next(m => m.type === 'opponent_shot', 4000);
+  const busy = await A.next(m => m.type === 'error');
+  ok('上一杆未结算时拒绝出杆', busy.code === 'BUSY', busy.code);
+  A.send({ type: 'swap', seat: 0 });
+  A.send({ type: 'shot', version: 2, angle: 0.2, power: 0.6, spinX: 0, spinY: 0 });
+  const shot3 = await B.next(m => m.type === 'opponent_shot', 4000);
+  ok('结算后允许下一版本', shot3.version === 2, JSON.stringify(shot3));
   await sleep(400);
   A.send({ type: 'shot', version: 2, angle: 0.2, power: 0.6, spinX: 0, spinY: 0 });
   const e4 = await A.next(m => m.type === 'error');
@@ -114,6 +111,35 @@ try {
   const left = await D.next(m => m.type === 'opponent_left', 4000);
   ok('离开通知对手', left.reason === 'leave', JSON.stringify(left));
   D.ws.close(); E.ws.close();
+  // 10) 互动聊天 & 表情协议与限流
+  const F = await open(), G = await open();
+  F.send({ type: 'create_room' });
+  const fc = await F.next(m => m.type === 'room_created');
+  G.send({ type: 'join_room', code: fc.code });
+  await G.next(m => m.type === 'room_joined');
+  await G.next(m => m.type === 'start');
+  await F.next(m => m.type === 'start');
+  F.send({ type: 'chat', text: '  你好世界\n测试  ' });
+  const chatF = await F.next(m => m.type === 'chat');
+  const chatG = await G.next(m => m.type === 'chat');
+  ok('自由文字广播双方', chatF.kind === 'text' && chatG.kind === 'text' && chatG.seat === 0 && chatG.text === '你好世界 测试', JSON.stringify(chatG));
+  F.send({ type: 'chat', text: '连发触发限流' });
+  const chatFast = await F.next(m => m.type === 'error');
+  ok('自由文字限流生效', chatFast.code === 'CHAT_TOO_FAST', JSON.stringify(chatFast));
+  await sleep(1250);
+  F.send({ type: 'chat', text: '😀'.repeat(45) });
+  const chatLong = await G.next(m => m.type === 'chat');
+  ok('超长Unicode文本按码点截断至40字', Array.from(chatLong.text).length === 40, String(Array.from(chatLong.text).length));
+  F.send({ type: 'emote', id: 'unknown_hack' });
+  const badEm = await F.next(m => m.type === 'error');
+  ok('非法表情ID被白名单拦截', badEm.code === 'BAD_EMOTE', JSON.stringify(badEm));
+  F.send({ type: 'emote', id: 'egg' });
+  const emG = await G.next(m => m.type === 'chat');
+  ok('合法飞掷表情广播双方', emG.kind === 'emote' && emG.id === 'egg' && emG.emoteKind === 'throw', JSON.stringify(emG));
+  F.send({ type: 'emote', id: 'flower' });
+  const emFast = await F.next(m => m.type === 'error');
+  ok('交互飞掷冷却限流生效', emFast.code === 'EMOTE_TOO_FAST', JSON.stringify(emFast));
+  F.ws.close(); G.ws.close();
 } catch (e) {
   fail++; bad.push('EXCEPTION :: ' + String(e && e.stack || e).slice(0, 300));
 }

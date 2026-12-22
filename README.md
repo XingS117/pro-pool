@@ -1,13 +1,13 @@
 # 一杆入袋 · PRO POOL
 [![Play Online](https://img.shields.io/badge/▶_Play_Online-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-30_suites-success)](#testing)
-[![Zero deps](https://img.shields.io/badge/dependencies-0-orange)](#quick-start)
+[Testing](#testing)
+[![No frontend dependencies](https://img.shields.io/badge/frontend_deps-0-orange)](#quick-start)
 
 **English** | [简体中文](README.zh-CN.md)
 
 > A real-physics 8-ball pool game that runs entirely in your browser.
-> One HTML file. No dependencies, no network requests, no ads, no account.
+> Offline in one HTML file, no ads or registration. Online play requires a separate room service.
 
 ![Gameplay: break, scatter and pot](docs/assets/play.gif)
 
@@ -34,12 +34,12 @@
 - **Real physics, not canned animation.** Fixed 1/600 s substeps with continuous collision detection (contact-time normals), separate sliding/rolling friction, spin decay, cushion restitution and true pocket jaws. Fast shots never tunnel.
 - **Aim assist that agrees with the physics.** A translucent *ghost cue ball* (rendered with the same sprite as the real cue ball) shows the exact contact position, plus target path and cue separation line.
 - **11 named cue contact points** — centre, follow, draw, half-follow/half-draw, left/right english and the four corners — each with a plain-language effect description.
-- **Three genuinely different AI tiers.** Rookie → Pro Sparring → 8-Ball Master. The master identifies every aimable shot and can run out a table; all tiers pot ~100% of the shots they choose to attempt (measured, see [Testing](#testing)).
-- **Modes:** solo vs AI, local two-player, 12 hand-placed puzzle levels with star/coin rewards, and a cue shop (9 cues including novelty shapes) that changes power/spin/assist.
-- **Full 8-ball rules:** open table after the break, two-cushion break requirement, ball-in-hand fouls, group assignment on first legal pot, 8-ball win/loss conditions.
-- **Desktop + mobile.** Portrait phones get an auto-rotated vertical table; all touch targets ≥ 44 px; fine angle ruler (±0.05°/±0.5°) and keyboard shortcuts.
-- **Sound without downloads.** WebAudio synthesis plus short embedded Creative-Commons samples (base64). Zero external requests at runtime.
-- **Single-file build.** `node scripts/build-standalone.mjs` produces one self-contained `dist/pro-pool.html` (~683 KB) you can drop on any static host.
+- **Four AI tiers:** Rookie → Pro Sparring → 8-Ball Master → Legend.
+- **Modes:** solo vs AI, local and online two-player, 12 hand-placed puzzle levels with star/coin rewards, and a cue shop (10 cues including novelty shapes) that changes power/spin/assist.
+- **Full 8-ball rules:** open table after the break, pot or drive four distinct object balls to a rail on the break, ball-in-hand fouls, group assignment on first legal pot, 8-ball win/loss conditions.
+- **Desktop + mobile.** Portrait phones get a vertical table, with separate controls for charging and selecting power. Fine angle ruler (±0.05°/±0.5°) and keyboard shortcuts.
+- **Sound without downloads.** WebAudio synthesis plus short embedded Creative Commons samples (base64). No external audio files are requested.
+- **Single-file build.** `node scripts/build-standalone.mjs` produces one self-contained `dist/pro-pool.html` (~1.02 MiB) you can drop on any static host.
 
 ## Quick start
 
@@ -58,20 +58,30 @@ No build step is required to play or develop — the game is plain classic `<scr
 |---|---|---|
 | Aim | move mouse | drag on table |
 | Fine angle | bottom ruler / ±0.05° ±0.5° buttons / ← → (Shift = finer) | ±0.05° ±0.5° buttons / drag ruler |
-| Power + shoot | hold left mouse (or Space), release | hold & drag the vertical power bar, release |
+| Power + shoot | hold left mouse (or Space), release | drag the power bar or hold the shot button, then release |
 | Cue contact point | click the spin orb / press `S` | tap the spin orb |
 | Ball-in-hand | drag the cue ball | drag the cue ball |
 | Guide / sound / pause / fullscreen | `G` / `M` / `Esc` / `F` | on-screen buttons |
 
 ## Testing
 
-`node tests/run_all.mjs` runs **30 suites** and exits non-zero on any failure:
+With Node.js 22+ and Python 3 installed, run in the project root:
+
+```bash
+npm ci --prefix server --ignore-scripts
+python -m pip install playwright
+python -m playwright install chromium firefox webkit
+node tests/run_all.mjs
+```
+
+The suite builds this checkout and uses local servers only. A failed build or test returns a nonzero exit status. See `tests/web_suites.mjs` for the web test manifest.
 
 - physics unit + **contract invariants** (collision direction matches the aim ray, no overlap/out-of-bounds, energy never increases)
 - **physics fingerprint snapshot** (golden master: UI-only changes must not alter physics; intentional physics changes require an explicit `--update`)
 - **player-perspective acceptance** (aim with the on-screen ghost ball at normal powers → must pot)
-- **AI tier gradient** (attempt-rate, run-out length, clear-table ability across the three difficulties)
-- regression pins for every historical bug, jitter sweep, 11-point spin UI, browser boot/audio/DOM audit, touch e2e, soak.
+- **AI tier gradient** (attempt-rate, run-out length, clear-table ability across all four difficulties)
+- Regression cases, jitter sweep, 11-point spin UI, browser boot/audio/DOM audit, touch interaction and a 24-shot soak.
+- Two-page play: cue modifiers, reconnect mid-shot, pause, timeouts, rollback, confirmed rewards, and concurrent local saves. Chromium also plays against Firefox and WebKit with the shooter tab closed and reopened mid-shot.
 
 ## Project layout
 
@@ -86,14 +96,15 @@ js/ai.js              candidate search + simulation + difficulty tiers
 js/levels.js          12 puzzle layouts
 js/game.js            rules, turns, fouls, scoring
 js/main.js            input, UI wiring, loop
+js/net.js + server/   multiplayer client and WebSocket room service
 scripts/              single-file build + open-source export
-tests/                30 suites (Node + Playwright)
+tests/                Node + Playwright
 docs/                 deploy guide, credits, screenshots, assets
 ```
 
 ## Deploy your own copy
 
-Build the single file and upload it to any static host (GitHub Pages, Netlify, Cloudflare Pages, nginx, object storage…). It makes **no network requests**, so it works from `file://` too. Details in [docs/DEPLOY.md](docs/DEPLOY.md).
+Solo, puzzle and local multiplayer run from a static host or `file://`. For online play, proxy `/pool-ws/` to the matching Node.js service. See [deployment](docs/DEPLOY.md) and the [web privacy notice](privacy.html).
 
 ## Credits & license
 

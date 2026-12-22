@@ -6,8 +6,79 @@
   var Pool = (window.Pool = window.Pool || {});
   var listeners = {};
   var ws = null, roomCode = '', seat = -1, seatCode = '';
-  var pending = [], connected = false, manualClose = false, autoRetry = null;
-  function emit(ev, data) { (listeners[ev] || []).forEach(function (fn) { try { fn(data); } catch (e) {} }); }
+  var connected = false, manualClose = false, autoRetry = null;
+  var STORAGE_KEY = 'pool_online_session';
+  var SESSION_TTL_MS = 5 * 60 * 1000;
+  var tabCh = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      tabCh = new BroadcastChannel('pool_online_tab');
+      tabCh.onmessage = function (ev) {
+        if (ev && ev.data && ev.data.type === 'who_alive' && roomCode && seatCode && connected) {
+          try { tabCh.postMessage({ type: 'alive', seatCode: seatCode }); } catch (e) {}
+        }
+      };
+    }
+  } catch (e) {}
+  function readList(maxAgeMs) {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) arr = arr && arr.code ? [arr] : [];
+      var now = Date.now(), ttl = typeof maxAgeMs === 'number' ? maxAgeMs : SESSION_TTL_MS;
+      return arr.filter(function (x) { return x && x.code && x.seatCode && (!x.ts || now - x.ts <= ttl); });
+    } catch (e) { return []; }
+  }
+  function writeList(arr) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      if (!arr || !arr.length) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(arr.slice(-4)));
+    } catch (e) {}
+  }
+  function saveSession() {
+    if (!roomCode || !seatCode) return;
+    var arr = readList().filter(function (x) { return x.seatCode !== seatCode && !(x.code === roomCode && x.seat === seat); });
+    arr.push({ code: roomCode, seatCode: seatCode, seat: seat, ts: Date.now() });
+    writeList(arr);
+  }
+  function loadSession(maxAgeMs) {
+    var arr = readList(maxAgeMs);
+    return arr.length ? arr[arr.length - 1] : null;
+  }
+  function clearSession(targetSeatCode) {
+    if (targetSeatCode) {
+      var arr = readList().filter(function (x) { return x.seatCode !== targetSeatCode; });
+      writeList(arr);
+      return;
+    }
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  }
+  function findRejoinSession(maxAgeMs) {
+    var arr = readList(maxAgeMs);
+    if (!arr.length) return Promise.resolve(null);
+    if (!tabCh) return Promise.resolve(arr[arr.length - 1]);
+    return new Promise(function (resolve) {
+      var busy = {};
+      var prev = tabCh.onmessage;
+      var collect = function (ev) {
+        if (prev) prev(ev);
+        if (ev && ev.data && ev.data.type === 'alive' && ev.data.seatCode) busy[ev.data.seatCode] = true;
+      };
+      tabCh.onmessage = collect;
+      try { tabCh.postMessage({ type: 'who_alive' }); } catch (e) {}
+      setTimeout(function () {
+        tabCh.onmessage = prev;
+        for (var i = arr.length - 1; i >= 0; i--) {
+          if (!busy[arr[i].seatCode]) return resolve(arr[i]);
+        }
+        resolve(null);
+      }, 150);
+    });
+  }
+  function emit(ev, data) { (listeners[ev] || []).slice().forEach(function (fn) { fn(data); }); }
   function endpoint() {
     if (window.__POOL_WS_URL__) return window.__POOL_WS_URL__;
     var loc = window.location;
@@ -15,14 +86,19 @@
     var proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
     return proto + '//' + loc.host + '/pool-ws/';
   }
-  function send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
+  function send(o) {
+    if (!ws || ws.readyState !== 1) return false;
+    try { ws.send(JSON.stringify(o)); return true; } catch (e) { return false; }
+  }
   function connect() {
     return new Promise(function (resolve, reject) {
       if (ws && ws.readyState === 1) return resolve();
       manualClose = false;
       try { ws = new WebSocket(endpoint()); } catch (e) { return reject(e); }
-      ws.onopen = function () { connected = true; emit('connection', { connected: true }); resolve(); };
+      var socket = ws;
+      ws.onopen = function () { if (socket !== ws) return; connected = true; emit('connection', { connected: true }); resolve(); };
       ws.onclose = function () {
+        if (socket !== ws) return;
         connected = false; emit('connection', { connected: false });
         // 非主动关闭且曾在房间中：自动用座位码重连（切页面/网络波动场景）
         if (!manualClose && roomCode && seatCode && !autoRetry) {
@@ -33,67 +109,77 @@
           }, 800);
         }
       };
-      ws.onerror = function (e) { emit('error', { code: 'WS_ERROR', message: '连接失败' }); reject(e); };
+      ws.onerror = function (e) { if (socket !== ws) return; emit('error', { code: 'WS_ERROR', message: '连接失败' }); reject(e); };
       ws.onmessage = function (ev) {
+        if (socket !== ws) return;
         var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (m.type === 'room_created') { roomCode = m.code; seat = m.seat; seatCode = m.seatCode; }
         if (m.type === 'room_joined') { roomCode = m.code; seat = m.seat; seatCode = m.seatCode; }
-        // pause_state 兜底：直接切遮罩，避免 listener 注册时序问题
-        if (m.type === 'pause_state' && typeof document !== 'undefined') {
-          var pm = document.getElementById('pause-mask');
-          if (pm) pm.hidden = !m.paused;
-          var G = window.__PROPOOL__ && window.__PROPOOL__.game;
-          if (G && G.mode === 'online') G._onlinePaused = !!m.paused;
-        }
-        // turn_timeout/turn_sync 兜底：直接对齐权威回合，避免 listener 未执行导致双方锁死
-        if ((m.type === 'turn_timeout' || m.type === 'turn_sync') && window.__PROPOOL__) {
-          var GT = window.__PROPOOL__.game;
-          if (GT && GT.mode === 'online' && typeof m.seat === 'number') {
-            GT.activePlayer = m.seat;
-            GT.turnTime = (m.elapsed || 0) / 1000; GT.deadlineAt = Date.now() + (45000 - (m.elapsed || 0) * 1000);
-            GT._turnTimedOut = false;
-            // freeBallSeat 由 state_sync 权威下发，不在这里清（否则两端自由球归属不一致）
-          }
-        }
-        if (m.type === 'force_resume') {
-          var GR = window.__PROPOOL__ && window.__PROPOOL__.game;
-          if (GR && GR.mode === 'online' && GR.paused) GR.resume();
-        }
+        // 长局也要能刷新恢复：从最近一次确认回合起计算本地重连窗口。
+        if (m.type === 'start' || m.type === 'turn_sync' || m.type === 'turn_timeout' ||
+            (m.type === 'resume' && m.resumed !== false && !m.result)) saveSession();
+        // 仅分发事件。回合、暂停和界面由 main 统一消费，避免先覆盖旧座位。
+        if (m.type === 'session_replaced') manualClose = true;
         emit(m.type, m); emit('message', m);
       };
     });
   }
   function wait(type, ms) {
     return new Promise(function (resolve) {
-      var done = false;
-      var fn = function (m) { if (done) return; done = true; unsub(type, fn); clearTimeout(t); resolve(m); };
-      var t = setTimeout(function () { if (done) return; done = true; unsub(type, fn); resolve({ type: '__timeout__', _timeout: true }); }, ms || 5000);
-      sub(type, fn);
+      function finish(m) {
+        clearTimeout(timer);
+        unsub(type, finish);
+        unsub('error', finish);
+        resolve(m);
+      }
+      var timer = setTimeout(function () { finish({ type: '__timeout__', _timeout: true }); }, ms || 5000);
+      sub(type, finish);
+      sub('error', finish);
+    });
+  }
+  function requestRoom(payload, reply) {
+    return connect().then(function () {
+      payload.protocol = 2;
+      var response = wait(reply, 6000);
+      if (!send(payload)) emit('error', { code: 'WS_ERROR', type: 'error', message: '连接已中断' });
+      return response;
     });
   }
   function sub(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); return function () { unsub(ev, fn); }; }
   function unsub(ev, fn) { var a = listeners[ev]; if (!a) return; var i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); }
   Pool.Net = {
     connect: connect,
-    createRoom: function () { return connect().then(function () { var p = wait('room_created', 6000); send({ type: 'create_room' }); return p; }); },
-    joinRoom: function (code) { return connect().then(function () { var p = wait('room_joined', 6000); send({ type: 'join_room', code: String(code) }); return p; }); },
-    rejoin: function (code, sc) { return connect().then(function () { var p = wait('room_joined', 6000); send({ type: 'rejoin', code: String(code), seatCode: sc }); return p; }); },
-    sendShot: function (p) { return send({ type: 'shot', version: p.version, angle: p.angle, power: p.power, spinX: p.spinX, spinY: p.spinY, cueX: p.cueX, cueY: p.cueY, snapshot: p.snapshot }); },
-    swap: function (seatIndex) { return send({ type: 'swap', seat: seatIndex }); },
-    groupAssigned: function (info) { return send({ type: 'group_assigned', seat: info.seat, group: info.group, name: info.name }); },
-    cuePlaced: function (info) { return send({ type: 'cue_placed', cueX: info.cueX, cueY: info.cueY }); },
-    stateSync: function (s) { return send({ type: 'state_sync', snapshot: s.snapshot }); },
-    gameResult: function (r) { return send({ type: 'game_result', winner: r.winner, reason: r.reason, snapshot: r.snapshot }); },
+    createRoom: function () { return requestRoom({ type: 'create_room' }, 'room_created'); },
+    joinRoom: function (code) { return requestRoom({ type: 'join_room', code: String(code) }, 'room_joined'); },
+    rejoin: function (code, sc) { return requestRoom({ type: 'rejoin', code: String(code), seatCode: sc }, 'room_joined'); },
+    sendShot: function (p) { return send(Object.assign({}, p, { type: 'shot' })); },
+    settle: function (p) { return send(Object.assign({}, p, { type: 'settle' })); },
+    cuePlaced: function (p) { return send(Object.assign({}, p, { type: 'cue_placed' })); },
+    gameResult: function (r) { return send(Object.assign({}, r, { type: 'game_result' })); },
     pauseState: function (paused) { return send({ type: 'pause_state', paused: paused }); },
     forceResume: function () { return send({ type: 'force_resume' }); },
-    turnTimeout: function () { return send({ type: 'turn_timeout' }); },
-    gameOver: function (winner, reason) { return send({ type: 'game_over', winnerSeat: winner, reason: reason }); },
     rematch: function () { return send({ type: 'rematch' }); },
     rematchCancel: function () { return send({ type: 'rematch_cancel' }); },
-    leave: function () { send({ type: 'leave' }); this.close(); },
+    sendChat: function (text) { return send({ type: 'chat', text: String(text || '') }); },
+    sendEmote: function (id) { return send({ type: 'emote', id: String(id || '') }); },
+    leave: function () {
+      var curWs = ws, sc = seatCode;
+      send({ type: 'leave' });
+      manualClose = true;
+      if (autoRetry) { clearTimeout(autoRetry); autoRetry = null; }
+      ws = null; connected = false; roomCode = ''; seatCode = ''; seat = -1;
+      if (sc) clearSession(sc);
+      if (curWs) {
+        setTimeout(function () { try { curWs.close(); } catch (e) {} }, 120);
+      }
+    },
+    suspend: function () { manualClose = true; if (autoRetry) { clearTimeout(autoRetry); autoRetry = null; } if (ws) { try { ws.close(); } catch (e) {} } ws = null; connected = false; roomCode = ''; seatCode = ''; seat = -1; },
     drop: function () { /* 模拟网络闪断：断底层连接但保留座位，触发自动重连 */ if (ws) { try { ws.close(); } catch (e) {} } },
-    clearRoom: function () { roomCode = ''; seatCode = ''; seat = -1; },
-    close: function () { manualClose = true; if (autoRetry) { clearTimeout(autoRetry); autoRetry = null; } if (ws) { try { ws.close(); } catch (e) {} } ws = null; connected = false; roomCode = ''; seatCode = ''; },
+    clearRoom: function () { var sc = seatCode; roomCode = ''; seatCode = ''; seat = -1; if (sc) clearSession(sc); },
+    close: function () { var sc = seatCode; manualClose = true; if (autoRetry) { clearTimeout(autoRetry); autoRetry = null; } if (ws) { try { ws.close(); } catch (e) {} } ws = null; connected = false; roomCode = ''; seatCode = ''; if (sc) clearSession(sc); },
+    getSavedSession: function (maxAgeMs) { return loadSession(maxAgeMs); },
+    findRejoinSession: function (maxAgeMs) { return findRejoinSession(maxAgeMs); },
+    clearSavedSession: function (sc) { clearSession(sc); },
     on: function (ev, fn) { return sub(ev, fn); },
     off: function (ev, fn) { return unsub(ev, fn); },
     get state() { return { roomCode: roomCode, seat: seat, seatCode: seatCode, connected: connected }; }

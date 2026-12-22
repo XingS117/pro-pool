@@ -7,7 +7,12 @@ from pathlib import Path
 import json, sys
 URL = sys.argv[1] if len(sys.argv)>1 else (Path(__file__).resolve().parents[1]/"index.html").as_uri()
 INIT = r"""
-window.__AUD={created:0,disconnected:0};
+window.__AUD={created:0,disconnected:0,readbacks:0};
+const getPixels=CanvasRenderingContext2D.prototype.getImageData;
+CanvasRenderingContext2D.prototype.getImageData=function(){
+  if (window.__ARMED) window.__AUD.readbacks++;
+  return getPixels.apply(this,arguments);
+};
 window.__LONG=[]; window.__ARMED=false;
 (function(){
   var AP=(window.AudioContext||window.webkitAudioContext).prototype;
@@ -43,11 +48,9 @@ with sync_playwright() as p:
     base=g.evaluate("""()=>({
       created:window.__AUD.created,
       dom:document.getElementsByTagName('*').length,
-      pocketRadius:window.__PROPOOL__.renderer.pocketRadius||0,
-      hasGetImageData:(window.Pool.Renderer+'').indexOf('getImageData')>=0
+      pocketRadius:window.__PROPOOL__.renderer.pocketRadius||0
     })""")
     check("pocketRadius 已初始化",base["pocketRadius"]>0,"R="+str(base["pocketRadius"]))
-    check("渲染循环无 getImageData",not base["hasGetImageData"])
     g.evaluate("()=>{const a=window.__PROPOOL__.audio;if(a&&a.unlock)a.unlock();}")
     g.wait_for_timeout(3000)  # 跳过启动期一次性解码/初始化
     g.evaluate("()=>{window.__ARMED=true;window.__LONG.length=0;}")
@@ -66,6 +69,7 @@ with sync_playwright() as p:
     after=g.evaluate("""()=>({created:window.__AUD.created,disconnected:window.__AUD.disconnected,
       dom:document.getElementsByTagName('*').length,long:window.__LONG,
       samples:Object.keys(window.__PROPOOL__.audio.samples||{}).length})""")
+    check("渲染循环无 getImageData",g.evaluate("()=>window.__AUD.readbacks") == 0)
     # WebAudio：新增节点几乎全部被释放（差值<=常驻节点数+少量在播）
     live=after["created"]-after["disconnected"]-base["created"]
     check("WebAudio 无节点泄漏",live<=6,"live(净新增)="+str(live))

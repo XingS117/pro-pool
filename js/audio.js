@@ -26,7 +26,8 @@
   AudioEngine.prototype._build = function () {
     if (this.ctx || !(window.AudioContext || window.webkitAudioContext)) return;
     var AC = window.AudioContext || window.webkitAudioContext;
-    var ctx = new AC();
+    var ctx;
+    try { ctx = new AC(); } catch (e) { return; }
     this.ctx = ctx;
 
     var comp = ctx.createDynamicsCompressor();
@@ -50,6 +51,19 @@
     for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     this.noiseBuffer = buf;
 
+    // 预生成秒表倒计时采样 AudioBuffer：走与 turnSwitch 完全相同的 _playSample 硬件缓冲通道，确保手机真机稳定出声
+    var tickLen = Math.floor(ctx.sampleRate * 0.11);
+    var tickBuf = ctx.createBuffer(1, tickLen, ctx.sampleRate);
+    var td = tickBuf.getChannelData(0);
+    for (var ti = 0; ti < tickLen; ti++) {
+      var tt = ti / ctx.sampleRate;
+      var env = Math.min(1, tt / 0.002) * Math.exp(-tt * 34);
+      var click = tt < 0.014 ? (Math.random() * 2 - 1) * Math.exp(-tt * 220) * 0.55 : 0;
+      var tone = Math.sin(2 * Math.PI * 1380 * tt) * 0.55 + Math.sin(2 * Math.PI * 2760 * tt) * 0.30;
+      td[ti] = Math.max(-1, Math.min(1, (tone + click) * env * 0.9));
+    }
+    this.samples.tick = tickBuf;
+
     this.ready = true;
     this._loadSamples();
   };
@@ -57,7 +71,21 @@
   AudioEngine.prototype.unlock = function () {
     this._build();
     if (!this.ctx) return;
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') {
+      try {
+        var r = this.ctx.resume();
+        if (r && r.catch) r.catch(function () {});
+        // iOS Safari / 微信 X5 需在手势中触发一次静音缓冲才能彻底唤醒音频通道
+        if (!this._silentWarmed && this.ctx.createBuffer) {
+          this._silentWarmed = true;
+          var b = this.ctx.createBuffer(1, 1, 22050);
+          var s = this.ctx.createBufferSource();
+          s.buffer = b;
+          s.connect(this.ctx.destination);
+          if (s.start) s.start(0);
+        }
+      } catch (e) {}
+    }
     // 不启动环境风声/低频嗡鸣：球房安静，只保留击球与落袋反馈
   };
 
@@ -279,6 +307,7 @@
 
   AudioEngine.prototype.ui = function () {
     this.unlock();
+    if (!this.ready || !this.enabled || !this.ctx) return;
     // 柔和界面反馈：不做高频“biu”滑音
     this._tone(880, 'triangle', 0.045, 0.012, this.ctx.currentTime);
   };
@@ -438,12 +467,55 @@
 
   AudioEngine.prototype.tick = function () {
     this.unlock();
-    if (!this.ready || !this.enabled) return;
-    // 手机端合成音太小，优先用已加载的清晰 turn 采样；失败再用合成双音。
-    if (this._playSample && this._playSample("turn", 0.5, 1.08, 9000, 0.012)) return;
+    if (!this.ready || !this.enabled || !this.ctx) return;
+    // 优先播放预生成的秒表滴答 AudioBuffer（走与 turnSwitch 相同的稳定通道）
+    if (this._playSample('tick', 0.78, 1.0, 9500, 0.002)) return;
     var ctx = this.ctx, t = ctx.currentTime;
-    this._tone(880, "sine", 0.09, 0.16, t);
-    this._tone(1320, "sine", 0.075, 0.10, t + 0.02);
+    this._tone(1380, 'triangle', 0.065, 0.36, t);
+  };
+
+  /* 聊天与表情提示音：轻量柔和，不抢击球/落袋/倒计时提示 */
+  AudioEngine.prototype.chatPop = function (isSelf) {
+    this.unlock();
+    if (!this.ready || !this.enabled || !this.ctx) return;
+    if (!this._gate('chatPop', 120)) return;
+    var t = this.ctx.currentTime;
+    var f0 = isSelf ? 640 : 760;
+    var f1 = isSelf ? 820 : 980;
+    this._tone(f0, 'triangle', 0.075, 0.045, t, f1);
+  };
+
+  AudioEngine.prototype.emoteHit = function (id) {
+    this.unlock();
+    if (!this.ready || !this.enabled || !this.ctx) return;
+    if (!this._gate('emoteHit', 140)) return;
+    var ctx = this.ctx, t = ctx.currentTime;
+    if (id === 'egg' || id === 'tomato') {
+      // 趣味软“啪”声：低通短噪 + 温和低音下沉
+      var src = this._noise(0.11);
+      var lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(520, t);
+      lp.frequency.exponentialRampToValueAtTime(140, t + 0.09);
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.085, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.10);
+      src.connect(lp); lp.connect(g); g.connect(this.master);
+      this._autoRelease(src, [lp, g]);
+      src.start(t); src.stop(t + 0.12);
+      this._tone(175, 'triangle', 0.09, 0.05, t, 88);
+      return;
+    }
+    if (id === 'flower' || id === 'crown') {
+      // 轻柔三音闪烁和弦
+      var notes = id === 'crown' ? [587.3, 740.0, 880.0, 1174.7] : [523.3, 659.3, 784.0];
+      for (var i = 0; i < notes.length; i++) {
+        this._tone(notes[i], 'sine', 0.16, 0.036, t + i * 0.045);
+      }
+      return;
+    }
+    this.chatPop(false);
   };
 
   AudioEngine.prototype._startAmbience = function () {

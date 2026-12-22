@@ -69,7 +69,7 @@
       slidingDecel: 2.6,
       spinDecay: 1.9,
       substep: 1 / 600,
-      stopSpeed: 0.012
+      stopSpeed: 0.005
     }
   };
 
@@ -621,8 +621,9 @@
       if (u2 < ROLL_TOLERANCE) {
         var sp = hypot(vx, vy);
         if (sp > 0) {
-          // 台呢绒毛在低速段会额外“抓住”球：避免球以极低速度长时间漂移
-          var rollDecel = P.rollingDecel + sp * 0.035 + (sp < 0.55 ? (0.55 - sp) * 1.15 : 0);
+          // 中高速保持原台呢抓地手感，仅在极低速收尾段（<0.06m/s）柔和衰减阻尼，呈现自然缓缓滚停
+          var rollDecel = P.rollingDecel + sp * 0.035 + (sp < 0.55 && sp >= 0.06 ? (0.55 - sp) * 1.15 : 0);
+          if (sp < 0.06) rollDecel = P.rollingDecel * (0.38 + 0.62 * (sp / 0.06));
           var nsp = sp - rollDecel * remaining;
           if (nsp < 0) nsp = 0;
           var sf = nsp / sp;

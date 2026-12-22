@@ -1,29 +1,66 @@
-/* 端到端：在真实 Game 里用 hard AI 连打一整局，检查是否有球停在袋口。 */
-global.window=global;
-for (const f of ['config','physics','levels','ai','game']) require('../js/'+f+'.js');
-const P=window.Pool, AI=P.AI;
-const G=new P.Game({save:{version:1,coins:0,stars:{},cleared:{},ownedCues:['oak'],equipped:'oak',settings:{guide:true,sound:false},record:{wins:0,losses:0,matches:0}},persist(){},audio:null,renderer:null});
-G.startMatch('ai','hard');
-let shots=0, pots=0, lip=0, fouls=0, guard=0;
-while(G.phase!=='over' && guard++<200){
-  if(G.phase!=='aim'){ G.update(1/60); continue; }
-  const p=G.players[G.activePlayer];
-  const shot=AI.chooseShot(G.world,{cueBallId:'cue',group:p.group||'open',targetIds:G.getTargetIds(p),difficulty:'hard',ballInHand:!!G.ballInHand,maxTimeMs:250,cuePower:(G.cue||{}).power||1,cueSpin:(G.cue||{}).spin||1});
-  if(!shot) break;
-  if(shot.placement&&G.ballInHand) G.placeCueAt(shot.placement.x,shot.placement.y);
-  G.aimAngle=shot.angle;G.aimTargetAngle=shot.angle;
-  const before=G.world.balls.filter(b=>b.active&&b.number>0).length;
-  if(!G.shoot(shot.power,shot.spinX||0,shot.spinY||0)) break;
-  shots++;
-  for(let k=0;k<1200&&G.phase==='shooting';k++) G.update(1/120);
-  const after=G.world.balls.filter(b=>b.active&&b.number>0).length;
-  if(after<before) pots++;
-  else {
-    // 没进：只看这一杆的目标球是否卡在袋口（其它球本来就可能停在袋边）
-    const tgt=G.world.getBall(shot.ballId);
-    const pk=G.world.pockets[shot.pocketIndex];
-    if(tgt&&tgt.active&&pk&&Math.hypot(tgt.x-pk.x,tgt.y-pk.y)<0.11) lip++;
+/* 网页整局：玩家回合用 AI 代瞄，机器人只能通过 Game.update 的真实调度出杆。 */
+'use strict';
+const assert = require('node:assert/strict');
+global.window = global;
+for (const name of ['config', 'physics', 'levels', 'ai', 'game']) require('../js/' + name + '.js');
+
+function play(difficulty, openingPower) {
+  const g = new Pool.Game({});
+  let aimed = 0, results = 0, completed = 0, placements = 0, pots = 0;
+  let plan = null;
+  g.on('ai', e => { if (e.stage === 'aim') { aimed++; plan = e.plan; } });
+  g.on('matchOver', () => { results++; });
+  g.startMatch('ai', difficulty);
+  g.aimAngle = 0;
+  assert.ok(g.shoot(openingPower, 0, .1));
+  while (g.phase !== 'over' && completed < 100) {
+    if (g.phase === 'aim') {
+      if (g.ballInHand) placements++;
+      if (g.isHumanTurn()) {
+        const player = g.players[g.activePlayer];
+        plan = Pool.AI.chooseShot(g.world, {
+          cueBallId: 'cue', group: player.group || 'open', targetIds: g.getTargetIds(player),
+          difficulty, ballInHand: g.ballInHand, kitchenOnly: g.kitchenOnly, isBreak: g.breakShot,
+          cuePower: g.cue.power, cueSpin: g.cue.spin, maxTimeMs: 250
+        });
+        assert.ok(plan, '玩家代瞄未生成方案');
+        if (g.ballInHand) assert.ok(plan.placement && g.placeCueAt(plan.placement.x, plan.placement.y));
+        g.aimAngle = g.aimTargetAngle = plan.angle;
+        assert.ok(g.shoot(plan.power, plan.spinX, plan.spinY));
+      } else {
+        const wasInHand = g.ballInHand;
+        for (let frame = 0; frame < 180 && g.phase === 'aim'; frame++) {
+          g.update(1 / 60);
+          if (wasInHand && g.ai.stage === 'windup') {
+            const cue = g.world.getBall('cue');
+            assert.ok(!g.ballInHand && g.isValidCuePos(cue.x, cue.y), 'AI 摆球位置非法');
+          }
+        }
+      }
+    }
+    assert.equal(g.phase, 'shooting', `${difficulty} 第 ${completed + 1} 杆没有出杆`);
+    assert.equal(g.shots, completed + 1);
+    for (let frame = 0; frame < 1150 && g.phase === 'shooting'; frame++) g.update(1 / 60);
+    assert.ok(g.phase !== 'shooting' && g.world.allStopped(), '本杆未停稳');
+    if (plan && plan.plan === 'pot') {
+      const target = g.world.getBall(plan.ballId);
+      const pocket = g.world.pockets[plan.pocketIndex];
+      assert.ok(target && pocket, '进攻方案缺少目标球或袋口');
+      assert.ok(!target.active || Math.hypot(target.x - pocket.x, target.y - pocket.y) >= .11, '目标球停在袋口');
+    }
+    pots += g.shotCtx.potted.filter(b => b.id !== 'cue').length;
+    completed++;
+    plan = null;
   }
-  if(G.shotCtx&&G.shotCtx.cuePotted) fouls++;
+  assert.equal(g.phase, 'over', `${difficulty} 未在 100 杆内完成对局`);
+  assert.ok(completed > 1 && pots > 0 && aimed > 0);
+  assert.equal(aimed, g.shotsByPlayer[1], '机器人必须经由 AI 瞄准并且每个方案只执行一杆');
+  assert.equal(completed, g.shotsByPlayer[0] + g.shotsByPlayer[1]);
+  assert.ok(g.matchResult && [0, 1].includes(g.matchResult.winner));
+  assert.equal(results, 1);
+  assert.equal(g.save.record.matches, 1);
+  if (openingPower === .6) assert.ok(placements > 0, '未覆盖开球违例后的线后摆球');
+  return { difficulty, shots: completed, aiShots: aimed, pots, placements, winner: g.matchResult.winner };
 }
-console.log(JSON.stringify({shots,pots,lipStopped:lip,fouls,phase:G.phase,winner:G.matchResult?G.matchResult.winner:null}));
+
+console.log(JSON.stringify([play('hard', .6), play('legend', .75)]));
