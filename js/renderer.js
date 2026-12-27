@@ -644,7 +644,7 @@
     var outerW = cfg.width + this.FRAME * 2;
     var outerH = cfg.height + this.FRAME * 2;
     var padX = Math.max(rot ? 1 : 8, w * (rot ? 0.001 : 0.018));
-    var padY = Math.max(rot ? 2 : 4, h * (rot ? 0.010 : 0.016));
+    var padY = Math.max(rot ? 2 : 4, h * (rot ? 0.0025 : 0.016));
     var ins = this.insets || { top: 0, right: 0, bottom: 0, left: 0 };
     var availW = Math.max(40, w - ins.left - ins.right);
     var availH = Math.max(40, h - ins.top - ins.bottom);
@@ -2044,9 +2044,6 @@
     ctx.restore();
   };
 
-  /* 对手回合：只画一条低调的虚线到第一接触点 + 一个小圈。
-   * 不画本机的完整辅助线（反射 / 目标球路径 / 幽灵球），既让等待方知道「对手在瞄哪」，
-   * 又不把对手的走位思路全部暴露。球杆由 _drawCue 以 0.84 透明度叠画。 */
   Renderer.prototype._drawOpponentAim = function (state, a, cueBall) {
     if (!a || !a.valid || !cueBall) return;
     var ctx = this.ctx;
@@ -2334,6 +2331,38 @@
     var alpha = strong ? 1 : 0.85;
 
     ctx.save();
+
+    // 开球犯规线后自由球：在台面上清晰画出开球区（虚线界与微亮区域），让玩家明确摆球边界
+    if (aim && aim.kitchenOnly && !aim.remoteBallInHand) {
+      var kx = this.table.width * 0.25;
+      var p00 = this.worldToScreen(0, 0);
+      var pK0 = this.worldToScreen(kx, 0);
+      var pKH = this.worldToScreen(kx, this.table.height);
+      var p0H = this.worldToScreen(0, this.table.height);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y); ctx.lineTo(pK0.x, pK0.y);
+      ctx.lineTo(pKH.x, pKH.y); ctx.lineTo(p0H.x, p0H.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(232,196,120,0.08)';
+      ctx.fill();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(232,196,120,0.72)';
+      ctx.lineWidth = Math.max(1.2, r * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(pK0.x, pK0.y);
+      ctx.lineTo(pKH.x, pKH.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(232,196,120,0.85)';
+      ctx.font = '600 ' + Math.max(10, Math.round(r * 1.05)) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var lblX = (pK0.x + pKH.x) * 0.5;
+      var lblY = (pK0.y + pKH.y) * 0.5 + (this.portraitRotate ? Math.max(14, r * 1.6) : 0);
+      var rotBias = this.portraitRotate ? 0 : -Math.max(12, r * 1.5);
+      ctx.fillText('开球区虚线内摆白球', lblX + rotBias, lblY);
+      ctx.restore();
+    }
 
     // 落点光晕
     var glow = ctx.createRadialGradient(s.x, s.y, r * 0.5, s.x, s.y, r * 3.2);
@@ -3026,7 +3055,7 @@
     this._ballR = r;
     var spr = this._ensureBallSprites(r);
     var i, b, s, sh;
-    // 自由球未落位时母球在“手里”，由 _drawBallInHand 画成半透明预览（含在线对手摆球）
+    // 自由球未落位时母球在“手里”，由 _drawBallInHand 画成半透明预览
     var inHand = !!(state && state.aim && (state.aim.ballInHand || state.aim.remoteBallInHand));
 
     // 接触阴影先全部绘制（每球 1 次 drawImage）

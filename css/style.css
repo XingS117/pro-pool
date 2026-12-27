@@ -564,6 +564,7 @@ kbd {
 /* Modal screens */
 .modal-screen {
   display: flex; align-items: center; justify-content: center;
+  z-index: 30;
   background: rgba(3,6,4,0.64); backdrop-filter: blur(9px);
 }
 .modal {

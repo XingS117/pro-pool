@@ -153,7 +153,6 @@
     joinRoom: function (code) { return requestRoom({ type: 'join_room', code: String(code) }, 'room_joined'); },
     rejoin: function (code, sc) { return requestRoom({ type: 'rejoin', code: String(code), seatCode: sc }, 'room_joined'); },
     sendShot: function (p) { return send(Object.assign({}, p, { type: 'shot' })); },
-    // 在线对战：向服务器广播本机（当前出杆方）的瞄准 / 蓄力 / 摆球状态，服务器只转发给对手
     sendAim: function (p) { return send(Object.assign({}, p, { type: 'aim_sync' })); },
     settle: function (p) { return send(Object.assign({}, p, { type: 'settle' })); },
     cuePlaced: function (p) { return send(Object.assign({}, p, { type: 'cue_placed' })); },
@@ -163,6 +162,7 @@
     rematch: function () { return send({ type: 'rematch' }); },
     rematchCancel: function () { return send({ type: 'rematch_cancel' }); },
     sendChat: function (text) { return send({ type: 'chat', text: String(text || '') }); },
+    sendReport: function (reason) { return send({ type: 'report', reason: String(reason || '不当内容') }); },
     sendEmote: function (id) { return send({ type: 'emote', id: String(id || '') }); },
     leave: function () {
       var curWs = ws, sc = seatCode;

@@ -1,5 +1,6 @@
 /* 信令服务器集成测试：4 位纯数字房间 / 建房加入 / 出杆 / 换手 / 重连 / 销毁 */
 import { startLocalWS } from './local_ws.mjs';
+import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const WebSocket = require('../server/node_modules/ws');
@@ -140,6 +141,120 @@ try {
   const emFast = await F.next(m => m.type === 'error');
   ok('交互飞掷冷却限流生效', emFast.code === 'EMOTE_TOO_FAST', JSON.stringify(emFast));
   F.ws.close(); G.ws.close();
+  // 11) 微信小游戏内容安全审核（wx_auth + gameMsgSecCheck mock 测试 + 敏感词前置兜底）
+  let wxSecHits = 0;
+  const mockWx = createHttpServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/sns/jscode2session') {
+      const code = u.searchParams.get('js_code');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(code === 'valid-code' ? { openid: 'o_test_user_1', session_key: 'sk' } : { errcode: 40029 }));
+      return;
+    }
+    if (u.pathname === '/cgi-bin/stable_token') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ access_token: 'mock_tok_123', expires_in: 7200 }));
+      return;
+    }
+    if (u.pathname === '/wxa/game/content_spam/msg_sec_check') {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        wxSecHits++;
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const blocked = /违禁词|badword/i.test(body.content || '') || body.scene !== 5 || body.version !== 2 || !body.openid;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ errcode: 0, errmsg: 'ok', result: { suggest: blocked ? 'risky' : 'pass' } }));
+      });
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => mockWx.listen(0, '127.0.0.1', r));
+  const wxPort = mockWx.address().port;
+  const wxSrv = await startLocalWS({ WX_APPID: 'wxc7a231a0939ab1ea', WX_APPSECRET: 'test-secret', WX_API_BASE: `http://127.0.0.1:${wxPort}` });
+  const open2 = () => new Promise((res, rej) => {
+    const ws = new WebSocket(wxSrv.url);
+    const inbox = [], waiters = [];
+    ws.on('message', raw => { const m = JSON.parse(raw.toString()); const w = waiters.find(x => x.pred(m)); if (w) { waiters.splice(waiters.indexOf(w),1); clearTimeout(w.t); w.res(m); } else inbox.push(m); });
+    ws.on('open', () => res({
+      ws, send: o => ws.send(JSON.stringify(o)),
+      next: (pred, ms=4000) => new Promise(resolve => {
+        const i = inbox.findIndex(pred); if (i >= 0) return resolve(inbox.splice(i,1)[0]);
+        const w = { pred, res: resolve, t: setTimeout(() => { const k = waiters.indexOf(w); if (k>=0) waiters.splice(k,1); resolve({ type: '__timeout__', _timeout: true }); }, ms) };
+        waiters.push(w);
+      })
+    }));
+    ws.on('error', rej);
+  });
+  let H, I;
+  try {
+    H = await open2(); I = await open2();
+    H.send({ type: 'wx_auth', code: 'valid-code' });
+    const ha = await H.next(m => m.type === 'wx_authed');
+    ok('微信 wx_auth 登录成功', ha.ok === true, JSON.stringify(ha));
+    H.send({ type: 'create_room', protocol: 2 });
+    const hc = await H.next(m => m.type === 'room_created');
+    I.send({ type: 'join_room', protocol: 2, code: hc.code });
+    await I.next(m => m.type === 'room_joined');
+    await H.next(m => m.type === 'start');
+    await I.next(m => m.type === 'start');
+    H.send({ type: 'chat', text: '加vx123456' });
+    const locBlk = await H.next(m => m.type === 'error');
+    ok('本地敏感词前置拦截不放行', locBlk.code === 'CHAT_BLOCKED' && wxSecHits === 0, JSON.stringify(locBlk) + ' hits=' + wxSecHits);
+    await sleep(1250);
+    H.send({ type: 'chat', text: '好球，这杆走位真准！' });
+    const secPass = await I.next(m => m.type === 'chat' && m.seat === 0);
+    await H.next(m => m.type === 'chat' && m.seat === 0);
+    ok('gameMsgSecCheck 放行正常聊天', secPass.text === '好球，这杆走位真准！' && wxSecHits === 1, JSON.stringify(secPass));
+    await sleep(1250);
+    H.send({ type: 'chat', text: '包含违禁词测试' });
+    const secBlk = await H.next(m => m.type === 'error');
+    ok('gameMsgSecCheck 拦截违规内容', secBlk.code === 'CHAT_BLOCKED' && wxSecHits === 2, JSON.stringify(secBlk));
+    // Web 无 openid 对手向小游戏发送聊天时借用小游戏在场玩家 openid 过审
+    I.send({ type: 'chat', text: '欢迎来战' });
+    const crossPass = await H.next(m => m.type === 'chat' && m.seat === 1);
+    ok('Web对手发往小游戏经gameMsgSecCheck过审', crossPass.text === '欢迎来战' && wxSecHits === 3, JSON.stringify(crossPass));
+  } finally {
+    try { H && H.ws.close(); } catch (e) {}
+    try { I && I.ws.close(); } catch (e) {}
+    wxSrv.proc.kill();
+    mockWx.close();
+  }
+  // 12) 最后10秒权威倒计时校准（turn_tick）
+  const tickSrv = await startLocalWS({ POOL_WS_TURN_MS: '5400', POOL_WS_TICK_MS: '120' });
+  const open3 = () => new Promise((res, rej) => {
+    const ws = new WebSocket(tickSrv.url);
+    const inbox = [], waiters = [];
+    ws.on('message', raw => { const m = JSON.parse(raw.toString()); const w = waiters.find(x => x.pred(m)); if (w) { waiters.splice(waiters.indexOf(w),1); clearTimeout(w.t); w.res(m); } else inbox.push(m); });
+    ws.on('open', () => res({
+      ws, send: o => ws.send(JSON.stringify(o)),
+      next: (pred, ms=4000) => new Promise(resolve => {
+        const i = inbox.findIndex(pred); if (i >= 0) return resolve(inbox.splice(i,1)[0]);
+        const w = { pred, res: resolve, t: setTimeout(() => { const k = waiters.indexOf(w); if (k>=0) waiters.splice(k,1); resolve({ type: '__timeout__', _timeout: true }); }, ms) };
+        waiters.push(w);
+      })
+    }));
+    ws.on('error', rej);
+  });
+  let T0, T1;
+  try {
+    T0 = await open3(); T1 = await open3();
+    T0.send({ type: 'create_room', protocol: 2 });
+    const tc = await T0.next(m => m.type === 'room_created');
+    T1.send({ type: 'join_room', protocol: 2, code: tc.code });
+    await T0.next(m => m.type === 'start');
+    await T1.next(m => m.type === 'start');
+    const tk1 = await T0.next(m => m.type === 'turn_tick', 2500);
+    const tk2 = await T0.next(m => m.type === 'turn_tick', 2500);
+    ok('最后10秒下发turn_tick', !tk1._timeout && !tk2._timeout && tk1.turnMs === 5400 && tk2.elapsed > tk1.elapsed && tk2.seat === 0, JSON.stringify([tk1, tk2]));
+    const tkOpp = await T1.next(m => m.type === 'turn_tick', 2500);
+    ok('对手同步收到turn_tick', !tkOpp._timeout && tkOpp.matchId === tk1.matchId, JSON.stringify(tkOpp));
+  } finally {
+    try { T0 && T0.ws.close(); } catch (e) {}
+    try { T1 && T1.ws.close(); } catch (e) {}
+    tickSrv.proc.kill();
+  }
 } catch (e) {
   fail++; bad.push('EXCEPTION :: ' + String(e && e.stack || e).slice(0, 300));
 }

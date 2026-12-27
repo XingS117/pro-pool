@@ -741,7 +741,10 @@ command('online', function () {
       }
       var shopBtn = e.target.closest('[data-cue-action]');
       if (shopBtn) {
-        withSave(function () { handleCueAction(shopBtn.getAttribute('data-cue-id'), shopBtn.getAttribute('data-cue-action')); });
+        var cueAct = shopBtn.getAttribute('data-cue-action');
+        var cueId = shopBtn.getAttribute('data-cue-id');
+        if (cueAct === 'buy') openShopConfirm('cue', cueId);
+        else withSave(function () { handleCueAction(cueId, cueAct); });
         return;
       }
       var shopTabBtn = e.target.closest('[data-shop-tab]');
@@ -753,11 +756,7 @@ command('online', function () {
       }
       var emoteBuyBtn = e.target.closest('[data-emote-shop-buy]');
       if (emoteBuyBtn && game && game.buyEmote) {
-        withSave(function () {
-          if (game.buyEmote(emoteBuyBtn.getAttribute('data-emote-shop-buy'))) {
-            refreshShop(); refreshMenu(); refreshHud(); renderChatEmotes();
-          }
-        });
+        openShopConfirm('emote', emoteBuyBtn.getAttribute('data-emote-shop-buy'));
         return;
       }
       if (chatOpen) {
@@ -780,6 +779,7 @@ command('online', function () {
     $('btn-spin').addEventListener('click', function () { toggleSpinPanel(); });
     bindChatUI();
     initOnline();
+    bindShopConfirm();
     $('spin-close').addEventListener('click', function () { closeSpinPanel(); });
 
     var canvas = $('game-canvas');
@@ -1428,6 +1428,7 @@ function bindPowerTrack() {
     if (key === 'Escape') {
       e.preventDefault();
       if (chatOpen) { closeChatPanel(); return; }
+      if (currentScreen('shop-confirm')) { closeShopConfirm(); return; }
       if (currentScreen('result')) return;
       if (currentScreen('pause')) { resumeGame(); return; }
       if (currentScreen('difficulty')) { closeScreen('difficulty'); return; }
@@ -1629,11 +1630,6 @@ function bindPowerTrack() {
       online.sending = false;
       if (online.pending) onOnlineSettled(online.pending);
     });
-    // 对手实时瞄准 / 蓄力 / 摆球状态（服务器只转发，不参与规则）。旧版本号的消息直接丢弃。
-    Pool.Net.on('opponent_aim', function (m) {
-      if (!currentMatch(m) || m.version < online.version) return;
-      if (game && game.applyRemoteAim) game.applyRemoteAim(m);
-    });
     Pool.Net.on('opponent_shot', function (m) {
       if (!currentMatch(m) || m.version < online.version) return;
       online.version = m.version + 1;
@@ -1641,6 +1637,10 @@ function bindPowerTrack() {
       if (!game.applyRemoteShot(m)) { recoverConnection(); return; }
       game._awaitingSync = true;
       refreshHud();
+    });
+    Pool.Net.on('opponent_aim', function (m) {
+      if (!currentMatch(m) || m.version < online.version) return;
+      if (game && game.applyRemoteAim) game.applyRemoteAim(m);
     });
     Pool.Net.on('auto_reconnecting', function () {
       if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
@@ -1673,6 +1673,13 @@ function bindPowerTrack() {
       online.active = false;
     });
     Pool.Net.on("cue_placed", function (p) { onCuePlacedRemote(p); });
+    Pool.Net.on('turn_tick', function (t) {
+      if (!currentMatch(t) || t.version < online.version) return;
+      syncTurnClock(t.elapsed);
+      if (game && typeof t.seat === 'number' && game.activePlayer !== t.seat && !online.sending && game.phase === 'aim') {
+        game.activePlayer = lastTurnPlayer = t.seat;
+      }
+    });
     Pool.Net.on('turn_timeout', function (t) {
       if (!currentMatch(t) || t.version < online.version) return;
       var prev = lastTurnPlayer;
@@ -2025,6 +2032,51 @@ function bindPowerTrack() {
       default:
         break;
     }
+  }
+
+  var pendingShopPurchase = null;
+  function closeShopConfirm() {
+    pendingShopPurchase = null;
+    closeScreen('shop-confirm');
+  }
+  function openShopConfirm(kind, id) {
+    if (!game) return;
+    var item = kind === 'cue' ? game.findCue(id) : game.findEmote(id);
+    if (!item) return;
+    var check = kind === 'cue' ? game.canBuyCue(id) : game.canBuyEmote(id);
+    if (!check.ok) {
+      withSave(function () {
+        if (kind === 'cue') game.buyCue(id);
+        else game.buyEmote(id);
+      });
+      return;
+    }
+    pendingShopPurchase = { kind: kind, id: id };
+    var coinsNow = (save && save.coins) || 0;
+    var leftCoins = Math.max(0, coinsNow - (item.price || 0));
+    var titleEl = $('shop-confirm-title'), descEl = $('shop-confirm-desc'), kickerEl = $('shop-confirm-kicker');
+    if (kickerEl) kickerEl.textContent = kind === 'cue' ? 'BUY CUE' : 'UNLOCK EMOTE';
+    if (titleEl) titleEl.textContent = (kind === 'cue' ? '确认购买球杆「' : '确认购买表情「') + item.name + '」？';
+    if (descEl) descEl.textContent = '将花费 ' + item.price + ' 金币' + (kind === 'cue' ? '并自动装备' : '解锁互动') + '（当前 ' + coinsNow + ' → 购后剩余 ' + leftCoins + ' 金币）。';
+    if (audio) audio.ui();
+    showScreen('shop-confirm', true);
+  }
+  function bindShopConfirm() {
+    var modal = $('screen-shop-confirm'), okBtn = $('btn-shop-confirm-ok'),
+      cancelBtn = $('btn-shop-confirm-cancel'), xBtn = $('btn-shop-confirm-x');
+    if (cancelBtn) cancelBtn.addEventListener('click', function () { if (audio) audio.ui(); closeShopConfirm(); });
+    if (xBtn) xBtn.addEventListener('click', function () { if (audio) audio.ui(); closeShopConfirm(); });
+    if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) closeShopConfirm(); });
+    if (okBtn) okBtn.addEventListener('click', function () {
+      var p = pendingShopPurchase;
+      closeShopConfirm();
+      if (!p || !game) return;
+      withSave(function () {
+        if (p.kind === 'cue') game.buyCue(p.id);
+        else game.buyEmote(p.id);
+        refreshShop(); refreshMenu(); refreshHud(); renderChatEmotes();
+      });
+    });
   }
 
   function handleCueAction(id, action) {
@@ -2433,8 +2485,6 @@ function bindPowerTrack() {
     else if (s.phase === 'shooting') text = '球在滚动 · 等待停稳';
     else if (s.cueDragging) text = '抓着母球拖动 · 松手放下';
     else if (s.mode === 'online' && online.active && s.activePlayer !== online.mySeat) {
-      // 在线对战 · 对手回合：等待方不能只看到「移动鼠标瞄准」的本机操作提示，
-      // 要明确告诉等待方对手此刻在干什么（摆球 / 瞄准 / 蓄力 / 还没动静）。
       var ra = game && game.remoteAim;
       if (game && (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging)))) text = '对手获得自由球 · 正在摆球…';
       else if (ra && (ra.charging || ra.power > 0.03)) text = '对手蓄力出杆中… (' + Math.round((ra.power || 0) * 100) + '%)';
@@ -2475,8 +2525,7 @@ function bindPowerTrack() {
 
   var lastAimSyncAt = 0, lastAimSent = null;
   /* 在线对战：把本机（当前出杆方）的瞄准 / 蓄力 / 摆球状态实时同步给对手。
-     与微信小游戏 maybeSyncOnlineAim 同一套做法：只在轮到本机且处于静止 aim 阶段时发送；
-     85ms 节流，蓄力 / 拖球 / 摆球等状态标志变化时立即发送；数值不变不重发。 */
+     只在轮到本机且处于静止 aim 阶段时发送；85ms 节流，蓄力 / 拖球 / 摆球等状态标志变化时立即发送；数值不变不重发。 */
   function maybeSyncOnlineAim(s) {
     if (!game || game.mode !== 'online' || !online.active || !Pool.Net || !Pool.Net.sendAim) return;
     if (s.phase !== 'aim' || s.paused || game._onlinePaused || game._awaitingSync || !game.isHumanTurn()) {

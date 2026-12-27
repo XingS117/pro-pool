@@ -2,11 +2,16 @@
    只做：房间生命周期 / 消息转发 / 回合合法性校验。不跑物理、不存数据库。
    房间号：4 位纯数字（0000~9999），内存 Map，进程重启即丢。 */
 import { WebSocketServer } from 'ws';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { randomInt, randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.POOL_WS_PORT || 8787);
 const HOST = process.env.POOL_WS_HOST || '127.0.0.1';
+const WX_APPID = process.env.WX_APPID || 'wxc7a231a0939ab1ea';
+const WX_APPSECRET = process.env.WX_APPSECRET || '';
+const WX_API_BASE = (process.env.WX_API_BASE || 'https://api.weixin.qq.com').replace(/\/+$/, '');
+const WX_SEC_ENABLED = !!(WX_APPID && WX_APPSECRET);
 const WAIT_TTL = 30 * 60 * 1000;      // 等待中房间 30 分钟
 const TURN_TIMEOUT_MS = Number(process.env.POOL_WS_TURN_MS || 45000); // 每杆限时（默认45秒）
 const REMATCH_TIMEOUT_MS = Number(process.env.POOL_WS_REMATCH_TIMEOUT_MS || 180000); // 再来一局等待超时
@@ -41,6 +46,96 @@ function sanitizeChatText(raw) {
   return Array.from(cleaned).slice(0, CHAT_MAX_CHARS).join('');
 }
 
+const LOCAL_BLOCK_RE = /(?:加[vV微]|vx[:：\s]*[a-zA-Z0-9_-]{4,}|微信群|博彩|赌博|赌场|时时彩|外挂|透视挂|卖淫|嫖娼|傻逼|操你妈|妈逼|草泥马|去死吧)/i;
+
+function requestJson(urlStr, method = 'GET', bodyObj = null, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const reqFn = u.protocol === 'https:' ? httpsRequest : httpRequest;
+    const payload = bodyObj ? Buffer.from(JSON.stringify(bodyObj), 'utf8') : null;
+    const req = reqFn(u, {
+      method,
+      timeout: timeoutMs,
+      headers: payload ? { 'content-type': 'application/json', 'content-length': payload.length } : {}
+    }, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        try {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve(text ? JSON.parse(text) : {});
+        } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => { req.destroy(new Error('WX_HTTP_TIMEOUT')); });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+const wxTokenCache = { token: '', expiresAt: 0, inflight: null };
+
+async function getWxStableToken(forceRefresh = false) {
+  if (!WX_SEC_ENABLED) return '';
+  if (!forceRefresh && wxTokenCache.token && Date.now() < wxTokenCache.expiresAt) return wxTokenCache.token;
+  if (!forceRefresh && wxTokenCache.inflight) return wxTokenCache.inflight;
+  const p = (async () => {
+    const data = await requestJson(`${WX_API_BASE}/cgi-bin/stable_token`, 'POST', {
+      grant_type: 'client_credential',
+      appid: WX_APPID,
+      secret: WX_APPSECRET,
+      force_refresh: !!forceRefresh
+    });
+    if (!data || !data.access_token) {
+      throw new Error('WX_TOKEN_ERR_' + (data && data.errcode ? data.errcode : 'UNKNOWN'));
+    }
+    const ttlSec = Math.max(60, Number(data.expires_in || 7200) - 300);
+    wxTokenCache.token = String(data.access_token);
+    wxTokenCache.expiresAt = Date.now() + ttlSec * 1000;
+    return wxTokenCache.token;
+  })().finally(() => {
+    if (wxTokenCache.inflight === p) wxTokenCache.inflight = null;
+  });
+  wxTokenCache.inflight = p;
+  return p;
+}
+
+async function exchangeWxCode(code) {
+  const c = String(code || '').trim();
+  if (!c || c.length > 128) return { ok: false, errcode: 'BAD_CODE' };
+  if (!WX_SEC_ENABLED) return { ok: true, skipped: true, openid: '' };
+  const url = `${WX_API_BASE}/sns/jscode2session?appid=${encodeURIComponent(WX_APPID)}` +
+    `&secret=${encodeURIComponent(WX_APPSECRET)}&js_code=${encodeURIComponent(c)}&grant_type=authorization_code`;
+  const data = await requestJson(url, 'GET');
+  if (data && data.openid) return { ok: true, openid: String(data.openid) };
+  return { ok: false, errcode: data && data.errcode ? data.errcode : 'NO_OPENID' };
+}
+
+async function checkWxMsgSec(content, openid) {
+  if (!WX_SEC_ENABLED) return { pass: true, skipped: true };
+  if (!openid) return { pass: false, authRequired: true };
+  let token = await getWxStableToken(false);
+  let data = await requestJson(
+    `${WX_API_BASE}/wxa/game/content_spam/msg_sec_check?access_token=${encodeURIComponent(token)}`,
+    'POST',
+    { openid, scene: 5, version: 2, content }
+  );
+  if (data && (data.errcode === 40001 || data.errcode === 40014 || data.errcode === 42001)) {
+    token = await getWxStableToken(true);
+    data = await requestJson(
+      `${WX_API_BASE}/wxa/game/content_spam/msg_sec_check?access_token=${encodeURIComponent(token)}`,
+      'POST',
+      { openid, scene: 5, version: 2, content }
+    );
+  }
+  if (!data || (data.errcode !== undefined && data.errcode !== 0)) {
+    return { pass: false, errcode: data ? data.errcode : 'EMPTY' };
+  }
+  const suggest = data.result && data.result.suggest;
+  return { pass: suggest === 'pass', suggest };
+}
+
 const rooms = new Map();
 const bySocket = new WeakMap();       // ws -> { roomCode, seat }
 
@@ -61,13 +156,13 @@ function newRoom(code) {
     lastShot: null, snapshot: null, result: null, matchId: null, createdAt: Date.now(), emptySince: null, rematchUntil: null, finished: false,
     pausedAt: null, pausedBy: -1, rematchBy: -1, rematchAt: null,
     shooting: false, shootingAt: 0,
-    turnStartedAt: Date.now(), turnElapsed: 0 };
+    turnStartedAt: Date.now(), turnElapsed: 0, _lastWarnSec: -1 };
 }
 function getRoom(code) { return rooms.get(code) || null; }
 function bothHere(room) { return room.seats.every(s => s && s.connected); }
 function resetTurnClock(room) {
   room.shooting = false; room.shootingAt = 0; room.lastShot = null;
-  room.turnStartedAt = 0; room.turnElapsed = 0;
+  room.turnStartedAt = 0; room.turnElapsed = 0; room._lastWarnSec = -1;
   resumeTurnClock(room);
 }
 function pauseTurnClock(room) {
@@ -150,6 +245,14 @@ function roomTick() {
       broadcast(room, recovery(room));
     }
     expireTurn(room);
+    // 生产局最后 10 秒每秒下发权威倒计时校准，防止客户端切后台或时钟漂移漏掉警告
+    if (TURN_TIMEOUT_MS >= 5000 && room.started && !room.finished && !room.pausedAt && !room.shooting && bothHere(room)) {
+      const leftSec = Math.ceil(Math.max(0, TURN_TIMEOUT_MS - turnElapsedMs(room)) / 1000);
+      if (leftSec > 0 && leftSec <= 10 && leftSec !== room._lastWarnSec) {
+        room._lastWarnSec = leftSec;
+        broadcast(room, { type: 'turn_tick', ...turnState(room) });
+      }
+    }
     // 暂停超过 3 分钟：判非暂停方胜（暂停方弃权）
     if (room.pausedAt && room.pausedBy >= 0 && now - room.pausedAt > PAUSE_TIMEOUT_MS && !room.finished) {
       const winner = 1 - room.pausedBy;
@@ -190,6 +293,7 @@ wss.on('connection', (ws) => {
   let lastShotAt = 0;
   let lastChatAt = 0;
   let lastThrowAt = 0;
+  let chatChecking = false;
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(raw.toString()); } catch (e) { return err(ws, 'BAD_JSON', '消息格式错误'); }
     if (!m || typeof m !== 'object') return err(ws, 'BAD_JSON', '消息格式错误');
@@ -205,6 +309,14 @@ wss.on('connection', (ws) => {
     if (action && !room) return err(ws, 'NO_ROOM', '房间已失效');
     if (action && room.protocol === 2) {
       expireTurn(room);
+    // 生产局最后 10 秒每秒下发权威倒计时校准，防止客户端切后台或时钟漂移漏掉警告
+    if (TURN_TIMEOUT_MS >= 5000 && room.started && !room.finished && !room.pausedAt && !room.shooting && bothHere(room)) {
+      const leftSec = Math.ceil(Math.max(0, TURN_TIMEOUT_MS - turnElapsedMs(room)) / 1000);
+      if (leftSec > 0 && leftSec <= 10 && leftSec !== room._lastWarnSec) {
+        room._lastWarnSec = leftSec;
+        broadcast(room, { type: 'turn_tick', ...turnState(room) });
+      }
+    }
       if (!room.started || room.finished) return rejectAction('NOT_PLAYING', '对局未进行');
       if (room.matchId !== m.matchId || room.version !== m.version) return rejectAction('BAD_VERSION', '局面已更新');
       if (room.turn !== ctx.seat) return rejectAction('NOT_YOUR_TURN', '还没轮到你');
@@ -221,7 +333,7 @@ wss.on('connection', (ws) => {
         let code = code4(); while (getRoom(code)) code = code4();
         const r = newRoom(code); r.protocol = m.protocol || 1; rooms.set(code, r);
         const sc = seatCode8();
-        r.seats[0] = { ws, seatCode: sc, connected: true, name: '玩家1' };
+        r.seats[0] = { ws, seatCode: sc, connected: true, name: '玩家1', openid: ws._wxOpenId || '', isMiniGame: !!ws._isMiniGame };
         bySocket.set(ws, { roomCode: code, seat: 0 });
         send(ws, { type: 'room_created', code, seat: 0, seatCode: sc });
         break;
@@ -237,7 +349,7 @@ wss.on('connection', (ws) => {
         if (r.seats[1] || r.started) return err(ws, 'ROOM_FULL', '房间已满');
         if (!r.seats[0]?.connected) return err(ws, 'NO_ROOM', '房主不在线');
         const sc = seatCode8();
-        r.seats[1] = { ws, seatCode: sc, connected: true, name: '玩家2' };
+        r.seats[1] = { ws, seatCode: sc, connected: true, name: '玩家2', openid: ws._wxOpenId || '', isMiniGame: !!ws._isMiniGame };
         bySocket.set(ws, { roomCode: code, seat: 1 });
         send(ws, { type: 'room_joined', code, seat: 1, seatCode: sc, opponent: '玩家1' });
         beginMatch(r, 0);
@@ -258,6 +370,8 @@ wss.on('connection', (ws) => {
           seat.ws.close();
         }
         seat.ws = ws; seat.connected = true; seat.disconnectedAt = null; r.emptySince = null;
+        if (ws._wxOpenId) seat.openid = ws._wxOpenId;
+        if (ws._isMiniGame) seat.isMiniGame = true;
         bySocket.set(ws, { roomCode: code, seat: idx });
         if (r.shooting) r.shootingAt = Date.now();
         resumeTurnClock(r);
@@ -393,14 +507,78 @@ wss.on('connection', (ws) => {
         broadcast(room, { type: 'rematch_cancelled' });
         break;
       }
+      case 'wx_auth': {
+        ws._isMiniGame = true;
+        if (room && room.seats[ctx.seat]) room.seats[ctx.seat].isMiniGame = true;
+        const p = exchangeWxCode(m.code).then(res => {
+          if (res.ok && res.openid) {
+            ws._wxOpenId = res.openid;
+            const c = bySocket.get(ws);
+            const cur = c ? getRoom(c.roomCode) : null;
+            if (cur && cur.seats[c.seat]?.ws === ws) cur.seats[c.seat].openid = res.openid;
+          } else if (!res.ok) {
+            console.warn('[WX_AUTH_FAIL]', JSON.stringify({ errcode: res.errcode || 'UNKNOWN' }));
+          }
+          send(ws, { type: 'wx_authed', ok: !!res.ok });
+          return res;
+        }).catch(() => {
+          send(ws, { type: 'wx_authed', ok: false });
+          return { ok: false };
+        });
+        ws._wxAuthPromise = p;
+        break;
+      }
       case 'chat': {
         if (!ctx || !room) return err(ws, 'NO_ROOM', '不在房间中');
         const text = sanitizeChatText(m.text);
         if (!text) return err(ws, 'EMPTY_CHAT', '消息不能为空');
         const now = Date.now();
         if (now - lastChatAt < CHAT_COOLDOWN_MS) return err(ws, 'CHAT_TOO_FAST', '发言太快，请稍候');
+        if (chatChecking) return err(ws, 'CHAT_TOO_FAST', '上一条消息审核中，请稍候');
         lastChatAt = now;
-        broadcast(room, { type: 'chat', seat: ctx.seat, kind: 'text', text, ts: now });
+        if (LOCAL_BLOCK_RE.test(text)) {
+          return err(ws, 'CHAT_BLOCKED', '内容包含敏感词汇，请修改后重发');
+        }
+        const needWxSec = WX_SEC_ENABLED && (ws._isMiniGame || room.seats.some(s => s && s.isMiniGame));
+        if (!needWxSec) {
+          broadcast(room, { type: 'chat', seat: ctx.seat, kind: 'text', text, ts: now });
+          break;
+        }
+        chatChecking = true;
+        (async () => {
+          try {
+            if (ws._wxAuthPromise) await ws._wxAuthPromise;
+            const other = room.seats[1 - ctx.seat];
+            const checkOpenId = ws._wxOpenId || (other && other.openid) || '';
+            const res = await checkWxMsgSec(text, checkOpenId);
+            if (ws.readyState !== 1) return;
+            const curCtx = bySocket.get(ws);
+            const curRoom = curCtx ? getRoom(curCtx.roomCode) : null;
+            if (!curCtx || !curRoom || curRoom !== room || curRoom.seats[curCtx.seat]?.ws !== ws) return;
+            if (res.authRequired) return err(ws, 'CHAT_AUTH_REQUIRED', '登录态校验中，请稍候重发');
+            if (!res.pass) {
+              if (res.errcode) console.warn('[WX_SEC_ERR]', JSON.stringify({ errcode: res.errcode }));
+              return err(ws, res.errcode ? 'CHAT_CHECK_FAILED' : 'CHAT_BLOCKED',
+                res.errcode ? '安全审核服务繁忙，请稍后再试' : '内容未通过安全审核，请文明交流');
+            }
+            broadcast(curRoom, { type: 'chat', seat: curCtx.seat, kind: 'text', text, ts: Date.now() });
+          } catch (e) {
+            if (ws.readyState === 1) err(ws, 'CHAT_CHECK_FAILED', '安全审核服务繁忙，请稍后再试');
+          } finally {
+            chatChecking = false;
+          }
+        })();
+        break;
+      }
+      case 'report': {
+        if (!ctx || !room) return err(ws, 'NO_ROOM', '不在房间中');
+        const now = Date.now();
+        if (now - (ws._lastReportAt || 0) < 30000) return err(ws, 'REPORT_TOO_FAST', '举报太频繁，请稍候');
+        ws._lastReportAt = now;
+        const reason = String(m.reason || '不当内容').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 40);
+        // 只记录举报事件用于运营核查，不回传被举报者任何个人信息
+        console.warn('[POOL_REPORT]', JSON.stringify({ room: room.code, seat: ctx.seat, reason, ts: now }));
+        send(ws, { type: 'report_ok', ts: now });
         break;
       }
       case 'aim_sync': {
@@ -502,3 +680,10 @@ function leave(ctx, room, ws) {
   destroyRoom(room.code);
 }
 server.listen(PORT, HOST, () => console.log(`pool-ws listening on ${HOST}:${server.address().port}`));
+setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      try { client.ping(); } catch (e) {}
+    }
+  }
+}, Number(process.env.POOL_WS_PING_MS || 25000));

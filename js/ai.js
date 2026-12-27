@@ -224,9 +224,9 @@
     },
     legend: {
       // 传奇球圣：零误差 + 翻袋 + 被遮挡折返解球 + 深度走位清台 + 极限做球防守
-      maxCut: 1.50, consider: 36, sims: 28, angleErr: 0, powerErr: 0,
+      maxCut: 1.50, consider: 28, sims: 18, angleErr: 0, powerErr: 0,
       spin: true, position: 0.95, conf: 1.0, spinTries: 7,
-      budget: 280, spinGain: 0.02, twoPly: 1.0,
+      budget: 195, spinGain: 0.02, twoPly: 1.0,
       refine: true, verify: true, aggressive: true,
       bank: true, kick: true, smartSafety: true, sideSpin: true
     }
@@ -267,6 +267,28 @@
       x: clamp(p.x, info.minX, info.maxX),
       y: clamp(p.y, info.minY, info.maxY)
     };
+  }
+
+  /* 袋口球（dtp < 2R）改用真实袋心作瞄准方向，避免内缩袋点与贴袋球重叠而被跳过 */
+  function aimForTarget(t, p, info) {
+    var aim = aimPointOf(p, info);
+    var dtp = dist(t.x, t.y, aim.x, aim.y);
+    if (dtp < info.R * 2) {
+      var center = { x: p.x, y: p.y };
+      var dCenter = dist(t.x, t.y, center.x, center.y);
+      if (dCenter >= 0.008) return { aim: center, dtp: dCenter };
+    }
+    return { aim: aim, dtp: dtp };
+  }
+
+  /* 贴库球受抛掷补偿偏转几毫米时允许假想球略微贴库，交由真实物理试打校验 */
+  function railGhostSlack(t, info) {
+    var margin = info.R * 0.55;
+    if (t.x < info.minX + margin || t.x > info.maxX - margin ||
+        t.y < info.minY + margin || t.y > info.maxY - margin) {
+      return -info.R * 0.25;
+    }
+    return 0;
   }
 
   /* 碰撞抛掷补偿：真实物理里目标球会沿母球的切向被“甩”偏，
@@ -322,23 +344,40 @@
     // 常规窗口覆盖 0.2~0.5° 系统偏差；aggressive 是「高手必须打进」的宽网格，
     // 覆盖几何估算与真实物理之间可达 2~3° 的偏差（切角越大偏差越大）。
     // 大切角（>25°）时几何假想球与真实物理可差 4~5°，窗口必须覆盖到 ±0.10 rad。
-    var offsets = aggressive
-      ? [0, 0.006, -0.006, 0.012, -0.012, 0.02, -0.02, 0.03, -0.03,
-         0.045, -0.045, 0.06, -0.06, 0.08, -0.08, 0.10, -0.10]
-      : [0, 0.0012, -0.0012, 0.0024, -0.0024, 0.0036, -0.0036, 0.005, -0.005, 0.0065, -0.0065];
-    // 力度档从基准往上扫：estimatePower 在「远台 / 擦库 / 大角度」时会明显低估，
-    // 之前最多只到 ×1.4，救不回来（实测有案例需要 ×2.2 才够）。
+    var shallowCut = Math.abs(cand.cut || 0) < 0.28;
+    // 贴库球的目标球会先吃库再弹向袋口，可进区间只有几毫米宽（远台约 5mrad），网格要更密
+    var narrowOffsets = cand.rail
+      ? [0, 0.002, -0.002, 0.004, -0.004, 0.007, -0.007, 0.010, -0.010, 0.014, -0.014, 0.020, -0.020]
+      : shallowCut
+      ? [0, 0.004, -0.004, 0.010, -0.010, 0.020, -0.020]
+      : (aggressive
+        ? [0, 0.006, -0.006, 0.014, -0.014, 0.024, -0.024]
+        : [0, 0.0012, -0.0012, 0.0024, -0.0024, 0.0036, -0.0036, 0.005, -0.005, 0.0065, -0.0065]);
+    var wideOffsets = (aggressive && !shallowCut)
+      ? [0.038, -0.038, 0.058, -0.058, 0.085, -0.085]
+      : null;
+    // 力度档从基准往上扫：先用窄角度窗口快速校准基准及高一档力度（手机端几帧内即可救回），
+    // 若常规偏差全不中，再对非直球展开 ±5° 宽网格。
     var powers = aggressive
-      ? [1.0, 1.2, 1.5, 1.9, 2.4, 3.0, 3.6]
+      ? [1.0, 1.28, 1.65, 2.2, 3.0]
       : [1.0, 1.2, 1.5, 1.9, 2.4];
     var hits = [];
-    for (var pi = 0; pi < powers.length && now() < deadline - 10; pi++) {
-      for (var oi = 0; oi < offsets.length && now() < deadline - 10; oi++) {
-        var pw = clamp(cand.power * powers[pi], 0.06, 1);
-        var res2 = tryShot(cand.angle + offsets[oi], pw);
-        if (res2) hits.push({ off: offsets[oi], pw: pw, res: res2 });
+    function sweep(offsetList, powerList) {
+      for (var pi = 0; pi < powerList.length && now() < deadline - 10; pi++) {
+        for (var oi = 0; oi < offsetList.length && now() < deadline - 10; oi++) {
+          var pw = clamp(cand.power * powerList[pi], 0.06, 1);
+          var res2 = tryShot(cand.angle + offsetList[oi], pw);
+          if (res2) {
+            hits.push({ off: offsetList[oi], pw: pw, res: res2 });
+            if (hits.length >= 3 || now() >= deadline - 45) break;
+          }
+        }
+        if (hits.length) break;
       }
-      if (hits.length) break; // 这一档力度能进就够了
+    }
+    sweep(narrowOffsets, powers);
+    if (!hits.length && wideOffsets && now() < deadline - 25) {
+      sweep(wideOffsets, [1.0, 1.32, 1.85, 2.65]);
     }
     if (!hits.length) return null;
     hits.sort(function (a, b) { return a.off - b.off; });
@@ -346,17 +385,27 @@
     // 职业做法：找“刚好能进”的临界力度，再加约 22% 余量——
     // 既有余量保证不会停在袋口，又不会因为用力过猛把母球打飞、丢掉下一杆。
     var lo = mid.pw;
-    for (var bi = 0; bi < 4; bi++) {
+    for (var bi = 0; bi < 4 && now() < deadline - 35; bi++) {
       var lower = clamp(lo * 0.88, 0.06, 1);
       var lowerRes = tryShot(cand.angle + mid.off, lower);
       if (!lowerRes) break;
       lo = lower;
       mid.res = lowerRes;
     }
-    var withMargin = clamp(lo * 1.22, 0.06, 1);
-    var resM = tryShot(cand.angle + mid.off, withMargin);
-    if (resM) { mid.pw = withMargin; mid.res = resM; }
-    else { mid.pw = lo; }
+    var margin = (prof === DIFFICULTY.legend) ? (lo < 0.20 ? 1.36 : 1.24) : 1.22;
+    var minConfPw = (prof === DIFFICULTY.legend) ? (cand.dtp > 0.35 ? 0.21 : 0.15) : 0.06;
+    var tryPws = [
+      clamp(Math.max(lo * margin, minConfPw), 0.06, 1),
+      clamp(lo * 1.22, 0.06, 1),
+      clamp(lo * 1.14, 0.06, 1)
+    ];
+    var pickedMargin = false;
+    for (var mi = 0; mi < tryPws.length; mi++) {
+      if (tryPws[mi] <= lo + 0.002) continue;
+      var resM = tryShot(cand.angle + mid.off, tryPws[mi]);
+      if (resM) { mid.pw = tryPws[mi]; mid.res = resM; pickedMargin = true; break; }
+    }
+    if (!pickedMargin) { mid.pw = lo; }
     var posVal = 0;
     var rest = remaining ? remainingAfter(remaining, cand.targetId) : null;
     if (mid.res && mid.res.cueEnd && rest && rest.length) {
@@ -377,13 +426,34 @@
       if (!isActive(t)) continue;
       for (var pi = 0; pi < info.pockets.length; pi++) {
         var p = info.pockets[pi];
-        var aim = aimPointOf(p, info);
-        var dxp = aim.x - t.x, dyp = aim.y - t.y;
-        var dtp = hypot(dxp, dyp);
-        if (dtp < R * 2) continue;
+        var at = aimForTarget(t, p, info);
+        var aim = at.aim;
+        var dtp = at.dtp;
+        if (dtp < 0.008) continue;
         var adj = throwAdjust(t, cuePos, aim, info);
         if (!adj) continue;
         var gx = adj.ghostX, gy = adj.ghostY;
+        var slack = railGhostSlack(t, info);
+        var rail = false;
+        if (!insideTable(gx, gy, info, 0) && slack < 0) {
+          /* 贴库球：抛掷补偿会把假想球推到库外（实测饱和时越界 8.5mm，超过 0.25R 的容差）。
+             真实物理里母球是贴着库挤着目标球出杆，目标球先吃库再弹向袋口，
+             所以这里把假想球收回可打范围并重新投影到接触圆上，
+             实际方向交给 refineShot 用真实物理试打校验。 */
+          var cgx = clamp(gx, info.minX, info.maxX), cgy = clamp(gy, info.minY, info.maxY);
+          var ux = cgx - t.x, uy = cgy - t.y, ul = hypot(ux, uy);
+          if (ul < 1e-6) continue;
+          gx = clamp(t.x + ux / ul * 2 * R, info.minX, info.maxX);
+          gy = clamp(t.y + uy / ul * 2 * R, info.minY, info.maxY);
+          var cdir = unit(gx - cuePos.x, gy - cuePos.y);
+          if (!cdir) continue;
+          var cAng = Math.atan2(cdir.y, cdir.x);
+          adj = {
+            ghostX: gx, ghostY: gy, angle: cAng,
+            cut: Math.abs(angleDiff(Math.atan2(aim.y - t.y, aim.x - t.x), cAng))
+          };
+          rail = true;
+        }
         if (!insideTable(gx, gy, info, 0)) continue;
         var dcx = gx - cuePos.x, dcy = gy - cuePos.y;
         var dcg = hypot(dcx, dcy);
@@ -406,6 +476,7 @@
           power: clamp(estimatePower(dcg, dtp, cut, info) * (prof.powerScale || 1), 0.06, 1),
           quality: potQuality(cut, dcg, dtp, prof),
           eightLegal: !!eightLegal,
+          rail: rail,
           cuePos: cuePos
         });
       }
@@ -586,14 +657,14 @@
       if (!t || !isActive(t) || t.id === cueId) continue;
       for (var pi = 0; pi < info.pockets.length; pi++) {
         var p = info.pockets[pi];
-        var aim = aimPointOf(p, info);
-        var dxp = aim.x - t.x, dyp = aim.y - t.y;
-        var dtp = hypot(dxp, dyp);
-        if (dtp < R * 2) continue;
+        var at = aimForTarget(t, p, info);
+        var aim = at.aim;
+        var dtp = at.dtp;
+        if (dtp < 0.008) continue;
         var adj = throwAdjust(t, cuePos, aim, info);
         if (!adj) continue;
         var gx = adj.ghostX, gy = adj.ghostY;
-        if (!insideTable(gx, gy, info, 0)) continue;
+        if (!insideTable(gx, gy, info, railGhostSlack(t, info))) continue;
         var dcx = gx - cuePos.x, dcy = gy - cuePos.y;
         var dcg = hypot(dcx, dcy);
         if (dcg < 2 * R * 1.02) continue;
@@ -608,7 +679,7 @@
     return best;
   }
 
-  /* 母球最终位置评分（含安全区偏好） */
+  /* 母球最终位置评分（含安全区偏好；传奇避免把母球贴死在库边正上导致下一杆架杆受限） */
   function positionValue(worldView, cueEnd, remaining, info, prof, cueId) {
     if (!cueEnd) return 0;
     var val = remaining && remaining.length ? bestNextPot(worldView, cueEnd, remaining, info, prof, cueId) : 1;
@@ -682,12 +753,33 @@
         cw.step(1 / 60);
         if (cw.allStopped() !== true) continue;
         if (now() >= deadline) return null;
+        var seenContact = false, railAfter = false;
+        if (cw.events) {
+          for (var evi = start; evi < cw.events.length; evi++) {
+            var ev = cw.events[evi];
+            if (!ev) continue;
+            if (!seenContact && ev.type === 'ball-hit') {
+              var ea = ev.a, eb = ev.b;
+              var eaid = ea && typeof ea === 'object' ? ea.id : ea;
+              var ebid = eb && typeof eb === 'object' ? eb.id : eb;
+              if (eaid === cueId || ebid === cueId) seenContact = true;
+            } else if (seenContact) {
+              if (ev.type === 'cushion') railAfter = true;
+              else if (ev.type === 'pocket') {
+                var epb = ev.ball;
+                var epid = epb && typeof epb === 'object' ? epb.id : epb;
+                if (epid !== cueId) railAfter = true;
+              }
+            }
+          }
+        }
         return {
           verified: true, completed: true, world: cw,
           potted: !isActive(target), pottedPocket: target.pocketIndex,
           cuePotted: !isActive(cueBall), eightPotted: eightInPlay && !isActive(eight),
           cueEnd: { x: cueBall.x, y: cueBall.y },
-          firstHit: firstHitFromEvents(cw.events, cueId, start)
+          firstHit: firstHitFromEvents(cw.events, cueId, start),
+          railAfterContact: railAfter
         };
       }
     } catch (e) { return null; }
@@ -837,27 +929,28 @@
     return true;
   }
 
-  /* 寻找能形成简单直球的摆放点 */
+  /* 寻找能形成简单直球的摆放点（直球被挡时退而尝试小切角摆放） */
   function findPlacements(world, opts, info, legal, prof, cueId, deadline) {
     var R = info.R;
     var balls = activeBalls(world);
     var tol = 2 * R * 0.98;
     var kitchenOnly = !!(opts && opts.kitchenOnly);
     var out = [];
-    var offsets = [0.34, 0.48, 0.66, 0.88, 1.15, 1.45];
+    var offsets = [0.20, 0.30, 0.44, 0.62, 0.84, 1.12, 1.45];
     placements: for (var ti = 0; ti < legal.length; ti++) {
       var t = legal[ti];
       if (!isActive(t)) continue;
       for (var pi = 0; pi < info.pockets.length; pi++) {
         if (deadline != null && now() >= deadline) break placements;
         var p = info.pockets[pi];
-        var aim = aimPointOf(p, info);
+        var at = aimForTarget(t, p, info);
+        var aim = at.aim;
         var dxp = aim.x - t.x, dyp = aim.y - t.y;
-        var dtp = hypot(dxp, dyp);
-        if (dtp < R * 2) continue;
+        var dtp = at.dtp;
+        if (dtp < 0.008) continue;
         var ux = dxp / dtp, uy = dyp / dtp;
         var gx = t.x - ux * 2 * R, gy = t.y - uy * 2 * R;
-        if (!insideTable(gx, gy, info, 0)) continue;
+        if (!insideTable(gx, gy, info, railGhostSlack(t, info))) continue;
         if (pathBlocked(balls, t.x, t.y, aim.x, aim.y, tol, ignoreMap([t.id, cueId]))) continue;
         var tryOffsets = offsets.slice();
         if (kitchenOnly && ux > 0.15) {
@@ -882,6 +975,46 @@
             quality: q,
             score: score
           });
+        }
+      }
+    }
+    if (!out.length) {
+      var cutAngles = [0.24, -0.24, 0.48, -0.48, 0.72, -0.72];
+      var cutOffs = [0.24, 0.42, 0.65];
+      cutPlacements: for (var cti = 0; cti < legal.length; cti++) {
+        var ct = legal[cti];
+        if (!isActive(ct)) continue;
+        for (var cpi = 0; cpi < info.pockets.length; cpi++) {
+          if (deadline != null && now() >= deadline) break cutPlacements;
+          var cp = info.pockets[cpi];
+          var cat = aimForTarget(ct, cp, info);
+          var cdtp = cat.dtp;
+          if (cdtp < 0.008) continue;
+          var cux = (cat.aim.x - ct.x) / cdtp, cuy = (cat.aim.y - ct.y) / cdtp;
+          var cgx = ct.x - cux * 2 * R, cgy = ct.y - cuy * 2 * R;
+          if (!insideTable(cgx, cgy, info, railGhostSlack(ct, info))) continue;
+          if (pathBlocked(balls, ct.x, ct.y, cat.aim.x, cat.aim.y, tol, ignoreMap([ct.id, cueId]))) continue;
+          var baseAng = Math.atan2(cuy, cux);
+          for (var ai = 0; ai < cutAngles.length; ai++) {
+            var dirAng = baseAng + cutAngles[ai];
+            var dx = Math.cos(dirAng), dy = Math.sin(dirAng);
+            for (var coi = 0; coi < cutOffs.length; coi++) {
+              var coff = cutOffs[coi];
+              var ccx = cgx - dx * coff, ccy = cgy - dy * coff;
+              if (!validCueSpot(world, ccx, ccy, info, balls, 0.008, kitchenOnly)) continue;
+              if (pathBlocked(balls, ccx, ccy, cgx, cgy, tol, ignoreMap([cueId, ct.id]))) continue;
+              var cq = potQuality(Math.abs(cutAngles[ai]), coff, cdtp, prof);
+              out.push({
+                x: ccx, y: ccy,
+                targetId: ct.id,
+                pocketIndex: cp.index,
+                angle: Math.atan2(cgy - ccy, cgx - ccx),
+                power: estimatePower(coff, cdtp, Math.abs(cutAngles[ai]), info),
+                quality: cq,
+                score: cq * 90 - coff * 3
+              });
+            }
+          }
         }
       }
     }
@@ -1012,7 +1145,7 @@
     return out;
   }
 
-  function chooseSafety(world, opts, info, legal, cuePos, cueId, prof, deadline) {
+  function chooseSafety(world, opts, info, legal, cuePos, cueId, prof, deadline, cuePower, cueSpin, placement) {
     var R = info.R;
     var balls = activeBalls(world);
     var tol = 2 * R * 0.98;
@@ -1052,8 +1185,8 @@
       }
     }
 
-    // 全部直击路径被遮挡时（做斯诺克）：宗师档尝试一库折返轻贴合法球，避免空杆犯规
-    if (!pool.length && prof.kick && now() < deadline) {
+    // 被做斯诺克或黑八轻推候选不理想时，宗师档补充一库折返轻贴合法球候选（由真实物理试打筛选）
+    if (prof.kick && now() < deadline - 12) {
       var rails = railSpecs(info);
       for (i = 0; i < legal.length; i++) {
         var kt = legal[i];
@@ -1070,31 +1203,73 @@
             power: clamp(0.18 + 0.14 * kd, 0.22, 0.56),
             spinX: 0, spinY: 0, targetId: kt.id
           };
-          pool.push({ score: 5 - kd, shot: kShot, cueEnd: bounce, targetId: kt.id });
+          pool.push({ score: 17 - kd, shot: kShot, cueEnd: bounce, targetId: kt.id, isKick: true });
+        }
+      }
+    }
+
+    // 黑八防守（合法目标只有黑八，不能纯躲避否则空杆犯规）：
+    // 按母球到黑八真实距离定最低碰撞吃库力度，杜绝“力度过轻未碰库/未碰到球”白送自由球。
+    if (legal.length === 1 && legal[0].number === 8) {
+      var et = legal[0];
+      var edx = et.x - cuePos.x, edy = et.y - cuePos.y, ed = hypot(edx, edy);
+      if (ed > 2 * R * 1.03) {
+        var eBase = Math.atan2(edy, edx);
+        var eMin = clamp(speedForDistance(ed + 0.35) / physCfg().maxShotSpeed, 0.085, 0.30);
+        var fineCuts = [0, 0.03, -0.03, 0.07, -0.07, 0.13, -0.13];
+        var finePowers = [eMin, clamp(eMin * 1.35, 0.11, 0.36), clamp(eMin * 1.75, 0.14, 0.44)];
+        for (var fci = 0; fci < fineCuts.length; fci++) {
+          for (var fpi = 0; fpi < finePowers.length; fpi++) {
+            pool.push({
+              score: 20 - finePowers[fpi] * 25,
+              shot: { angle: eBase + fineCuts[fci], power: finePowers[fpi], spinX: 0, spinY: 0, targetId: et.id },
+              cueEnd: { x: cuePos.x, y: cuePos.y },
+              targetId: et.id
+            });
+          }
         }
       }
     }
 
     // 高手/宗师档：把几何评分最高的几个安全球用真实物理试打一遍，
-    // 用“对手下一步真实位置”重新评分，避免几何估算偏差。
-    if (prof.twoPly && pool.length > 1 && deadline && now() < deadline - 20) {
-      pool.sort(function (a, b) { return b.score - a.score; });
-      var topN = Math.min(pool.length, prof.smartSafety ? 8 : 4);
+    // 必须“首碰合法且碰球后吃库/进球”（否则是送自由球犯规），再用对手下一步真实威胁重排。
+    var eightRef = findNumber(world, 8);
+    var eightMustSurvive = isActive(eightRef) && !(legal && legal.length === 1 && legal[0].number === 8);
+    if (prof.twoPly && pool.length > 0 && deadline && now() < deadline - 16) {
+      var gentle = [], normal = [];
+      for (i = 0; i < pool.length; i++) {
+        if (pool[i].score >= 20 - 0.001 && pool[i].shot.power < 0.15) gentle.push(pool[i]);
+        else normal.push(pool[i]);
+      }
+      normal.sort(function (a, b) { return b.score - a.score; });
+      pool = gentle.concat(normal);
+      var topN = Math.min(pool.length, prof.smartSafety ? 38 : 4);
+      var kP = cuePower > 0 ? cuePower : 1, kS = cueSpin > 0 ? cueSpin : 1;
       for (i = 0; i < topN; i++) {
         if (now() > deadline - 12) break;
         var cand = pool[i];
-        var sim = simulate(world, cueId, cand.shot, info, opts.ballInHand ? cuePos : null, deadline);
-        if (!sim) continue;
-        if (sim.cuePotted || sim.firstHit !== cand.targetId) { cand.score = -Infinity; continue; }
-        var realEnd = sim.cueEnd || cand.cueEnd;
-        var realThreat = bestNextPot(sim.world, realEnd, opp, info, prof, cueId);
-        var edge2 = Math.min(realEnd.x - R, info.W - R - realEnd.x, realEnd.y - R, info.H - R - realEnd.y);
-        var nearRail2 = clamp(1 - edge2 / 0.25, 0, 1);
-        var snookerBonus = realThreat < 0.05 ? 36 : 0;
-        var sc2 = -realThreat * 115 + nearRail2 * 16 + snookerBonus;
-        cand.score = sc2;
-        cand.cueEnd = realEnd;
+        if (!cand.simmed) {
+          cand.simmed = true;
+          var sim = simulate(world, cueId, {
+            angle: cand.shot.angle, power: clamp(cand.shot.power * kP, 0.03, 1),
+            spinX: 0, spinY: 0, targetId: cand.targetId
+          }, info, placement || null, deadline);
+          if (!sim || sim.cuePotted || sim.firstHit !== cand.targetId || (eightMustSurvive && sim.eightPotted)) {
+            cand.score = -Infinity;
+            continue;
+          }
+          cand.verifiedSafe = true;
+          cand.realEnd = sim.cueEnd || cand.cueEnd;
+          var realThreat0 = bestNextPot(sim.world || world, cand.realEnd, opp, info, prof, cueId);
+          var edge20 = Math.min(cand.realEnd.x - R, info.W - R - cand.realEnd.x, cand.realEnd.y - R, info.H - R - cand.realEnd.y);
+          var noRailPen = sim.railAfterContact ? 0 : -1000;
+          cand.score = noRailPen - realThreat0 * 115 + clamp(1 - edge20 / 0.25, 0, 1) * 16 + (realThreat0 < 0.05 ? 36 : 0);
+        }
       }
+      // 只从已验证候选里选（绝不返回未试打或已判负的候选）
+      var verifiedOnly = [];
+      for (i = 0; i < pool.length; i++) if (pool[i].verifiedSafe) verifiedOnly.push(pool[i]);
+      pool = verifiedOnly;
       pool.sort(function (a, b) { return b.score - a.score; });
     }
 
@@ -1128,6 +1303,156 @@
     mix(opts && opts.ballInHand ? 7 : 3);
     mix(prof && prof.sims ? prof.sims : 3);
     return seed >>> 0;
+  }
+
+  /* 纯几何轨迹预筛（零物理步进，微秒级）：
+     跟踪母球最多 2 段折线（撞球一次后的短暂滑行或最多 2 次库边反弹），
+     精确计算线段与圆/库边/袋口的交点顺序，判断「首碰球是不是合法目标、途中是否进袋」。
+     只用于防守候选的预筛选，最终参数仍须经过 simulate 真实物理验证。 */
+  function traceCueGeometry(world, info, pos, angle, cueId, targetId, maxBounces) {
+    var balls = activeBalls(world), R = info.R, D = 2 * R;
+    var dirX = Math.cos(angle), dirY = Math.sin(angle);
+    var px = pos.x, py = pos.y;
+    var minX = info.minX, maxX = info.maxX, minY = info.minY, maxY = info.minY;
+    minY = info.minY; maxY = info.maxY;
+    var pks = world.pockets || [];
+    for (var seg = 0; seg <= (maxBounces || 2); seg++) {
+      var bestT = 6, hitBall = null, hitPocket = false;
+      for (var i = 0; i < balls.length; i++) {
+        var b = balls[i];
+        if (!isActive(b) || b.id === cueId) continue;
+        var ox = b.x - px, oy = b.y - py;
+        var proj = ox * dirX + oy * dirY;
+        if (proj <= 1e-6) continue;
+        var perp2 = ox * ox + oy * oy - proj * proj;
+        // 要求至少 2.5mm 接触厚度，避免“理论相切但实际物理步进擦肩/impact 过小未触发碰撞”
+        var effD = D * 0.985;
+        if (perp2 >= effD * effD) continue;
+        var t = proj - Math.sqrt(D * D - perp2);
+        if (t > 1e-5 && t < bestT) { bestT = t; hitBall = b; }
+      }
+      // 检查库边交点（考虑袋口缺口）
+      var tx = dirX > 1e-9 ? (maxX - px) / dirX : (dirX < -1e-9 ? (minX - px) / dirX : Infinity);
+      var ty = dirY > 1e-9 ? (maxY - py) / dirY : (dirY < -1e-9 ? (minY - py) / dirY : Infinity);
+      var wallT = Math.min(tx, ty);
+      // 到库边这一段是否先穿过袋口圆（袋口附近母球会直接掉袋而非反弹）
+      for (var k = 0; k < pks.length; k++) {
+        var pk = pks[k], pr = (pk.radius || info.PR) * 0.96;
+        var pox = pk.x - px, poy = pk.y - py;
+        var pproj = pox * dirX + poy * dirY;
+        if (pproj <= 0 || pproj > wallT + 0.01) continue;
+        var pperp2 = pox * pox + poy * poy - pproj * pproj;
+        if (pperp2 >= pr * pr) continue;
+        var tp = pproj - Math.sqrt(pr * pr - pperp2);
+        if (tp > 0 && tp < bestT) {
+          // 母球刚出发就在袋口沿外滑过时若尚未碰到任何球，是否洗袋取决于速度/方向；此处仅标为袋口路径
+          return { cuePocketPath: true, firstHit: hitBall ? hitBall.id : null, touchedTarget: hitBall ? hitBall.id === targetId : false };
+        }
+      }
+      if (wallT < bestT) {
+        if (seg === (maxBounces || 2)) return { firstHit: null };
+        var hx = px + dirX * wallT, hy = py + dirY * wallT;
+        // 库边袋口角落缺口：若反弹点太靠近袋口，视作可能落袋
+        for (var k2 = 0; k2 < pks.length; k2++) {
+          if (hypot(hx - pks[k2].x, hy - pks[k2].y) < info.PR * 1.08) return { cuePocketPath: true };
+        }
+        px = hx; py = hy;
+        if (tx < ty) dirX = -dirX; else dirY = -dirY;
+        px += dirX * 1e-4; py += dirY * 1e-4;
+        continue;
+      }
+      if (!hitBall) return { firstHit: null };
+      if (hitBall.id !== targetId) return { firstHit: hitBall.id, wrongFirst: true };
+      return { firstHit: targetId, touchedTarget: true, hitX: px + dirX * bestT, hitY: py + dirY * bestT };
+    }
+    return { firstHit: null };
+  }
+
+  /* 时间耗尽时的紧急防守：只花极短真实物理试打，挑“首碰合法且不洗袋、不碰进黑八”的轻推。
+     除正对薄切外还包含一库折返解球，避免目标球被障碍球挡死时直冲障碍犯规。 */
+  /* 用几何预筛扫描直击 + 一库 + 两库折返角度网格，挑出首碰合法目标且路径干净的少量候选，
+     再交给真实物理试打验证。短预算下也能精准命中唯一可行的解球线路。 */
+  function geometricSafetyPlan(world, info, legal, pos, cueId, budgetMs, deadline) {
+    var start = now(), stopAt = Math.min(deadline, start + budgetMs);
+    var list = [];
+    for (var ti = 0; ti < legal.length; ti++) {
+      var t = legal[ti];
+      if (isActive(t)) list.push(t);
+    }
+    if (!list.length || now() >= stopAt) return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      var base = Math.atan2(t.y - pos.y, t.x - pos.x);
+      // 全局 0.6° 网格覆盖直击与一库折返，优先短路径/小偏角
+      var step = 1 / 300;
+      for (var a = -Math.PI; a < Math.PI && now() < stopAt; a += step) {
+        var g = traceCueGeometry(world, info, pos, a, cueId, t.id, 1);
+        if (!g.touchedTarget || g.cuePocketPath) continue;
+        var hitDist = hypot(g.hitX - pos.x, g.hitY - pos.y);
+        var dBase = Math.abs(Math.atan2(Math.sin(a - base), Math.cos(a - base)));
+        out.push({ angle: a, targetId: t.id, len: hitDist, score: -dBase * 14 - hitDist * 1.2, target: t });
+      }
+    }
+    out.sort(function (x, y) { return y.score - x.score; });
+    // 去重：角度接近的只保留代表，让 20~40 次物理试打覆盖尽量多的独立解球方向
+    var picked = [];
+    for (var k = 0; k < out.length && picked.length < 60; k++) {
+      var c = out[k], dup = false;
+      for (var j = 0; j < picked.length; j++) {
+        if (picked[j].targetId !== c.targetId) continue;
+        var da = Math.abs(Math.atan2(Math.sin(c.angle - picked[j].angle), Math.cos(c.angle - picked[j].angle)));
+        if (da < 0.05) { dup = true; break; }
+      }
+      if (!dup) picked.push(c);
+    }
+    return picked;
+  }
+
+  function emergencySafety(world, cueId, info, legal, pos, eightLegal, cuePower, cueSpin, placement, deadline) {
+    var start = now();
+    var budgetMs = clamp((deadline - start) - 8, 0, 95);
+    var stopAt = Math.min(deadline, start + budgetMs);
+    if (now() >= stopAt) return null;
+    var kP = cuePower > 0 ? cuePower : 1;
+    var eightRef = findNumber(world, 8);
+    var eightMustSurvive = isActive(eightRef) && !(legal.length === 1 && legal[0].number === 8);
+    var R = info.R;
+    var geo = geometricSafetyPlan(world, info, legal, pos, cueId, Math.min(20, budgetMs * 0.3), stopAt);
+    var pcSafe = physCfg();
+    var bestRailSafe = null, bestLegal = null, bestSafe = null;
+    // 按候选路径长度反推保证能碰球并吃库的力度（杜绝短力度未吃库或未碰球犯规）
+    for (var round = 0; round < 3; round++) {
+      for (var gi = 0; gi < geo.length; gi++) {
+        if (now() >= stopAt) break;
+        var c = geo[gi];
+        var basePw = clamp(speedForDistance(c.len + 0.45) / pcSafe.maxShotSpeed, 0.16, 0.54);
+        var pw = round === 0 ? basePw : (round === 1 ? basePw * 1.32 : basePw * 0.80);
+        pw = clamp(pw, 0.14, 0.62);
+        var res = simulate(world, cueId, {
+          angle: c.angle, power: clamp(pw * kP, 0.03, 1),
+          spinX: 0, spinY: 0, targetId: c.targetId
+        }, info, placement, stopAt);
+        if (!res || res.cuePotted || (eightMustSurvive && res.eightPotted)) continue;
+        var end = res.cueEnd || pos;
+        var edge = Math.min(end.x - R, info.W - R - end.x, end.y - R, info.H - R - end.y);
+        var score = clamp(1 - edge / 0.3, 0, 1) * 6 - pw * 10;
+        var pack = {
+          score: score, angle: c.angle, power: pw, spinX: 0, spinY: 0,
+          ballId: c.targetId, targetId: c.targetId, pocketIndex: null, confidence: 0.12, plan: 'safety'
+        };
+        if (res.firstHit === c.targetId && res.railAfterContact) {
+          if (!bestRailSafe || score > bestRailSafe.score) bestRailSafe = pack;
+        } else if (res.firstHit === c.targetId) {
+          if (!bestLegal || score > bestLegal.score) bestLegal = pack;
+        } else if (!bestSafe || score > bestSafe.score) {
+          bestSafe = pack;
+        }
+      }
+      if (now() >= stopAt) break;
+      if (round === 0 && bestRailSafe) break;
+    }
+    return bestRailSafe || bestLegal || bestSafe;
   }
 
   function chooseShot(world, opts) {
@@ -1167,10 +1492,12 @@
     var maxTime = typeof opts.maxTimeMs === 'number' && isFinite(opts.maxTimeMs) ? opts.maxTimeMs : 300;
     var hardDeadline = t0 + clamp(maxTime, 0, 300);
     var softBudget = prof.budget || 85;
-    var softDeadline = t0 + Math.min(hardDeadline - t0, softBudget);
+    // 预留微调与防守保底窗口，防止手机端在初筛阶段把时间耗尽而跳过 refineShot
+    var maxSoft = (prof.refine && (hardDeadline - t0) > 120) ? (hardDeadline - t0 - 80) : (hardDeadline - t0);
+    var softDeadline = t0 + Math.min(maxSoft, softBudget);
     // 角度/力度微调单独设截止：否则低档位也会把整个 250ms 预算跑满，
     // 出现「陪练比高手还慢」的体感。
-    var refineDeadline = Math.min(hardDeadline, t0 + Math.round(softBudget * 1.25));
+    var refineDeadline = prof.refine ? Math.max(softDeadline, hardDeadline - 18) : Math.min(hardDeadline, t0 + Math.round(softBudget * 1.25));
 
     var rng = makeRng(seedFromWorld(world, opts, prof));
     var cuePosStart = cue ? { x: cue.x, y: cue.y } : { x: info.W * 0.25, y: info.H / 2 };
@@ -1195,31 +1522,53 @@
       return verifiedPot(res, plan.ballId, eightLegal) ? plan : null;
     }
 
-    // 不复用进球候选的角度、袋口、杆法或置信度。时间用尽时只做一次几何选球。
+    // 防守候选必须经真实物理试打验证（不洗袋、首碰合法球、非黑八残局不碰进黑八）；
+    // 即使时间已经耗尽（如手机高负载导致 chooseSafety 未跑完），也用最后一点余量快速校验几杆轻推，
+    // 绝不在袋口球旁盲推 power=0.3 把黑八或母球撞进袋。
     function safetyShot(pos) {
-      var safe = now() < hardDeadline && chooseSafety(world, opts, info, legal, pos, cueId, prof, hardDeadline);
-      if (!safe) {
-        var balls = activeBalls(world);
-        var near = null, nearD = Infinity, clear = false;
-        for (var i = 0; i < legal.length; i++) {
-          var t = legal[i];
-          var d = dist(pos.x, pos.y, t.x, t.y);
-          var visible = !pathBlocked(balls, pos.x, pos.y, t.x, t.y, 2 * info.R, ignoreMap([cueId, t.id]));
-          if ((visible && !clear) || (visible === clear && d < nearD)) {
-            near = t; nearD = d; clear = visible;
-          }
-        }
-        safe = {
-          angle: Math.atan2(near.y - pos.y, near.x - pos.x), power: 0.3, spinX: 0, spinY: 0,
-          ballId: near.id, pocketIndex: null, confidence: 0.08, plan: 'safety'
-        };
+      var safe = now() < hardDeadline - 14
+        ? chooseSafety(world, opts, info, legal, pos, cueId, prof, hardDeadline, cuePower, cueSpin, opts.ballInHand ? pos : null)
+        : null;
+      if (safe) {
+        safe.placement = opts.ballInHand ? pos : null;
+        safe.power = clamp(safe.power / cuePower, 0.03, 1);
+        safe.spinY = 0;
+        // 已按真实球杆系数试打验证过的防守杆：不再叠加随机误差，保证执行与试打一致
+        return safe;
       }
-      safe.placement = opts.ballInHand ? pos : null;
-      safe.power = clamp(safe.power / cuePower, 0.03, 1);
-      return finishShot(safe, prof, rng);
+      var verifiedSafe = emergencySafety(world, cueId, info, legal, pos, eightLegal, cuePower, cueSpin, opts.ballInHand ? pos : null, hardDeadline);
+      if (verifiedSafe) {
+        verifiedSafe.placement = opts.ballInHand ? pos : null;
+        verifiedSafe.power = clamp(verifiedSafe.power / cuePower, 0.03, 1);
+        verifiedSafe.spinY = 0;
+        return verifiedSafe;
+      }
+      var balls = activeBalls(world);
+      var near = null, nearD = Infinity, clear = false;
+      for (var i = 0; i < legal.length; i++) {
+        var t = legal[i];
+        var d = dist(pos.x, pos.y, t.x, t.y);
+        var visible = !pathBlocked(balls, pos.x, pos.y, t.x, t.y, 2 * info.R, ignoreMap([cueId, t.id]));
+        if ((visible && !clear) || (visible === clear && d < nearD)) {
+          near = t; nearD = d; clear = visible;
+        }
+      }
+      var fbSafe = {
+        angle: Math.atan2(near.y - pos.y, near.x - pos.x),
+        power: clamp(speedForDistance(nearD + 0.5) / physCfg().maxShotSpeed / cuePower, 0.20, 0.52),
+        spinX: 0, spinY: 0,
+        ballId: near.id, pocketIndex: null, confidence: 0.08, plan: 'safety',
+        placement: opts.ballInHand ? pos : null
+      };
+      return fbSafe;
     }
 
-    /* ---------- 自由球 / 开球违例接手：发球区限制 + 职业开球 ---------- */
+    if (opts.isBreak && !opts.ballInHand) {
+      var brkOpen = chooseBreakShot(world, info, legal, prof, cueId, cuePower, cueSpin, hardDeadline);
+      if (brkOpen) return finishShot(brkOpen, prof, rng);
+    }
+
+    /* ---------- 自由球 / 开球违例接手：发球区限制 + 职业开球 + 多摆位优选清台 ---------- */
     if (opts.ballInHand) {
       var tightRack = isTightRack(world, info);
       if (opts.isBreak) {
@@ -1231,11 +1580,29 @@
         var brk2 = chooseBreakShot(world, info, legal, prof, cueId, cuePower, cueSpin, hardDeadline);
         if (brk2) return finishShot(brk2, prof, rng);
       }
-      for (var qi = 0; qi < Math.min(2, places.length) && now() < softDeadline; qi++) {
+      var maxTryPl = prof === DIFFICULTY.legend ? Math.min(4, places.length) : Math.min(2, places.length);
+      var bestPlPlan = null, bestPlSc = -Infinity;
+      var plSpins = prof === DIFFICULTY.legend ? [AI_DEFAULT_SPIN_Y, 0.55, -0.45] : [AI_DEFAULT_SPIN_Y];
+      for (var qi = 0; qi < maxTryPl && now() < softDeadline; qi++) {
         var pl = places[qi];
-        var placed = confirmedPot(pl, 0, AI_DEFAULT_SPIN_Y, { x: pl.x, y: pl.y });
-        if (placed) return placed;
+        for (var psi = 0; psi < plSpins.length && now() < softDeadline; psi++) {
+          var candPl = Object.assign({}, pl, { power: clamp(Math.max(pl.power, prof === DIFFICULTY.legend ? 0.22 : pl.power), 0.12, 0.85) });
+          var placed = confirmedPot(candPl, 0, plSpins[psi], { x: pl.x, y: pl.y });
+          if (!placed) continue;
+          if (prof !== DIFFICULTY.legend) return placed;
+          var plLeft = remainingAfter(legal, pl.targetId);
+          var simPl = simulate(world, cueId, {
+            angle: placed.angle, power: clamp(placed.power * cuePower, 0.03, 1),
+            spinX: 0, spinY: clamp(placed.spinY * cueSpin, -1, 1), targetId: pl.targetId
+          }, info, { x: pl.x, y: pl.y }, softDeadline);
+          var plPosVal = (simPl && simPl.cueEnd) ? positionValue(simPl.world || world, simPl.cueEnd, plLeft, info, prof, cueId) : 0;
+          var scPl = (pl.quality || 0) * 30 + plPosVal * 65 - qi * 2;
+          if (scPl > bestPlSc) { bestPlSc = scPl; bestPlPlan = placed; }
+          if (plPosVal >= 0.86) break;
+        }
+        if (bestPlPlan && bestPlSc >= 75) break;
       }
+      if (bestPlPlan) return bestPlPlan;
       return safetyShot(fallbackSpot(world, info, !!opts.kitchenOnly) || cuePosStart);
     }
 
@@ -1252,6 +1619,13 @@
       var kicks = buildKickCandidates(world, info, legal, prof, cuePos, cueId, eightLegal);
       for (var kci = 0; kci < kicks.length; kci++) cands.push(kicks[kci]);
     }
+    if (prof.bank || prof.kick) {
+      cands.sort(function (a, b) {
+        var aq = (a.cut || 0) > 1.22 ? a.quality * 0.45 : a.quality;
+        var bq = (b.cut || 0) > 1.22 ? b.quality * 0.45 : b.quality;
+        return bq - aq;
+      });
+    }
 
     if (!cands.length) return safetyShot(cuePos);
 
@@ -1259,29 +1633,38 @@
     var options = [];
     var simBudget = prof.sims;
     var consider = Math.min(cands.length, prof.consider);
+    var hasVerified = false;
 
     for (var ci = 0; ci < consider && simBudget > 0 && now() < softDeadline; ci++) {
       var cand = cands[ci];
       simBudget--;
       var res = simulate(world, cueId, cand, info, null, hardDeadline);
       if (!res) continue;
-      /* 力度微调：模拟差一点到袋时补一档力度，避免目标球中途停住 */
-      if (!res.potted && !res.cuePotted && cand.quality >= 0.30 &&
+      /* 力度微调：非 refine 档，或仅在明显偏短时补试，避免双倍消耗移动端的初筛预算 */
+      if (!prof.refine && !res.potted && !res.cuePotted && cand.quality >= 0.30 &&
         ci < 3 && simBudget > 0 && now() < softDeadline - 6) {
         var retry = Object.assign({}, cand, { power: clamp(cand.power * 1.35, 0.08, 1) });
         simBudget--;
         var sim2 = simulate(world, cueId, retry, info, null, hardDeadline);
         if (verifiedPot(sim2, retry.targetId, eightLegal)) { res = sim2; cand = retry; }
       }
+      var isPotOk = verifiedPot(res, cand.targetId, eightLegal);
+      if (isPotOk) hasVerified = true;
       var afterRemaining = remainingAfter(remaining, cand.targetId);
-      var posVal = positionValue(res.world, res.cueEnd, afterRemaining, info, prof, cueId);
+      var posVal = (isPotOk || now() - t0 < 80)
+        ? positionValue(res.world, res.cueEnd, afterRemaining, info, prof, cueId)
+        : 0;
       var oppVal = 0;
-      if (prof.twoPly) {
+      if (prof.twoPly && (isPotOk || now() - t0 < 80)) {
         var oppT = opponentTargetIds(res.world, opts, cueId);
         if (oppT.length) oppVal = bestNextPot(res.world, res.cueEnd, oppT, info, prof, cueId);
       }
       var score = scoreCandidate(cand, res, posVal, prof, oppVal);
       options.push({ cand: cand, res: res, score: score, pos: posVal, opp: oppVal });
+      if (prof.refine && ((hasVerified && ci >= 5 && (now() - t0) > 125) ||
+        (!hasVerified && ci >= 8 && (now() - t0) > 145))) {
+        break;
+      }
     }
 
     if (!options.length) return safetyShot(cuePos);
@@ -1291,25 +1674,55 @@
 
     /* 高手档：对最优候选做真实物理微调（角度 + 力度），把“差一点”变成“正好进”。
        几何瞄准存在 0.2~0.5° 系统偏差，这一步就是职业选手的练球修正。 */
-    if (prof.refine && now() < hardDeadline - 40) {
+    if (prof.refine && now() < hardDeadline - 25) {
       // 只对“几何上值得打”的前几个候选做微调，且优先救回那些模拟差一点没进的球
       // 顺序：① 已模拟进球的候选直接用；② 常规微调救回"差一点"的；
       // ③ 全部没进时用宽网格强制命中——高手不能放着能瞄的球改打安全球。
-      var pool = options.slice(0, 4);
+      var pool = options.slice();
+      if (!hasVerified) {
+        pool.sort(function (a, b) {
+          var qa = (a.cand.quality || 0) - (a.res && a.res.cuePotted ? 0.15 : 0);
+          var qb = (b.cand.quality || 0) - (b.res && b.res.cuePotted ? 0.15 : 0);
+          return qb - qa;
+        });
+      }
+      pool = pool.slice(0, 4);
       var picked = null;
+      var bestPickedScore = -Infinity;
+      var multiPick = (prof === DIFFICULTY.legend && !eightLegal && remaining.length > 1);
+      var minRegQ = eightLegal ? 0.16 : 0.22;
+      var minAggQ = eightLegal ? 0.10 : 0.16;
+      var checkedGood = 0;
       for (var qi2 = 0; qi2 < pool.length; qi2++) {
-        if (now() > hardDeadline - 25) break;
+        if (now() > hardDeadline - 22) break;
         var opt = pool[qi2];
-        if (verifiedPot(opt.res, opt.cand.targetId, eightLegal)) { picked = opt; break; }
-        if ((opt.cand.quality || 0) < 0.35) continue;
-        var tuned2 = refineShot(world, cueId, opt.cand, info, prof, refineDeadline, remaining, false);
-        if (tuned2) { picked = opt; picked.cand = Object.assign({}, opt.cand, { angle: tuned2.angle, power: tuned2.power }); picked.res = tuned2.res; picked.pos = tuned2.pos; picked.tuned = tuned2.hits; break; }
+        var candOpt = null;
+        if (verifiedPot(opt.res, opt.cand.targetId, eightLegal)) {
+          candOpt = opt;
+        } else if ((opt.cand.quality || 0) >= minRegQ) {
+          var tuned2 = refineShot(world, cueId, opt.cand, info, prof, refineDeadline, remaining, false);
+          if (tuned2) {
+            candOpt = {
+              cand: Object.assign({}, opt.cand, { angle: tuned2.angle, power: tuned2.power }),
+              res: tuned2.res, pos: tuned2.pos, opp: opt.opp || 0, tuned: tuned2.hits
+            };
+          }
+        }
+        if (!candOpt) continue;
+        if (!multiPick) { picked = candOpt; break; }
+        var pVal = candOpt.pos != null ? candOpt.pos : positionValue(candOpt.res.world || world, candOpt.res.cueEnd, remainingAfter(remaining, candOpt.cand.targetId), info, prof, cueId);
+        candOpt.pos = pVal;
+        var totalSc = scoreCandidate(candOpt.cand, candOpt.res, pVal, prof, candOpt.opp || 0);
+        if (totalSc > bestPickedScore) { bestPickedScore = totalSc; picked = candOpt; }
+        checkedGood++;
+        // 若首选本身走位已经良好（pos >= 0.62）则直接锁定高命中首选；仅当首选走位受阻时才继续比较备选清台路线
+        if (pVal >= 0.62 || checkedGood >= 3) break;
       }
       if (!picked && prof.aggressive) {
         for (var fi2 = 0; fi2 < Math.min(3, pool.length); fi2++) {
-          if (now() > hardDeadline - 60) break;
+          if (now() > hardDeadline - 25) break;
           var fopt = pool[fi2];
-          if ((fopt.cand.quality || 0) < 0.25) continue;
+          if ((fopt.cand.quality || 0) < minAggQ) continue;
           var forced = refineShot(world, cueId, fopt.cand, info, prof, refineDeadline, remaining, true);
           if (forced) {
             picked = fopt;
@@ -1324,7 +1737,7 @@
 
     if (!verifiedPot(best.res, best.cand.targetId, eightLegal)) return safetyShot(cuePos);
 
-    /* ---------- 走位微调：normal / hard / legend 尝试不同高低杆与加塞 ---------- */
+    /* ---------- 走位微调：normal / hard / legend 尝试不同高低杆与加塞（传奇额外支持加力拉/推杆走位） ---------- */
     if (prof.spin && prof.spinTries > 0 && now() < Math.min(softDeadline + 25, hardDeadline)) {
       var remaining2 = remainingAfter(remaining, best.cand.targetId);
       if (remaining2.length) {
@@ -1356,19 +1769,41 @@
             bestPos = spPos;
             best.spinX = spins[si].x;
             best.spinY = spins[si].y;
+            best.spinPower = best.cand.power;
+          }
+        }
+        // 若标准力度走位仍不够理想（pos < 0.55）或基础力度偏小（< 0.24），传奇再尝试加力推/拉杆走位
+        if (prof === DIFFICULTY.legend && (bestPos < 0.55 || best.cand.power < 0.24) && best.cand.power < 0.46) {
+          var boostSpins = [{ x: 0, y: -0.75 }, { x: 0, y: 0.75 }, { x: 0, y: -0.45 }];
+          var boostPw = clamp(best.cand.power * 1.28, 0.22, 0.74);
+          for (var bsi = 0; bsi < boostSpins.length; bsi++) {
+            if (now() > hardDeadline - 15) break;
+            var bShot = {
+              angle: best.cand.angle, power: boostPw,
+              spinX: boostSpins[bsi].x, spinY: boostSpins[bsi].y, targetId: best.cand.targetId
+            };
+            var bRes = simulate(world, cueId, bShot, info, null, hardDeadline);
+            if (!verifiedPot(bRes, best.cand.targetId, eightLegal)) continue;
+            var bPos = positionValue(bRes.world, bRes.cueEnd, remaining2, info, prof, cueId);
+            if (bPos > bestPos + (prof.spinGain || 0.06)) {
+              bestPos = bPos;
+              best.spinX = boostSpins[bsi].x;
+              best.spinY = boostSpins[bsi].y;
+              best.spinPower = boostPw;
+            }
           }
         }
       }
     }
 
     // 未选走位杆法时用默认轻高杆；传奇纯侧旋的显式 spinY=0 不能被默认值覆盖。
-    var c = best.cand;
+    var c = best.spinPower != null ? Object.assign({}, best.cand, { power: best.spinPower }) : best.cand;
     var plan = confirmedPot(c, best.spinX, best.spinY, null);
-    if (!plan && best.spinY != null) plan = confirmedPot(c, 0, AI_DEFAULT_SPIN_Y, null);
+    if (!plan && best.spinY != null) plan = confirmedPot(best.cand, 0, AI_DEFAULT_SPIN_Y, null);
     if (!plan && prof.verify && now() < refineDeadline - 10) {
-      var lastTry = refineShot(world, cueId, c, info, prof, refineDeadline, remaining, !!prof.aggressive);
+      var lastTry = refineShot(world, cueId, best.cand, info, prof, refineDeadline, remaining, !!prof.aggressive);
       if (lastTry) {
-        var tuned = Object.assign({}, c, { angle: lastTry.angle, power: lastTry.power });
+        var tuned = Object.assign({}, best.cand, { angle: lastTry.angle, power: lastTry.power });
         plan = confirmedPot(tuned, 0, AI_DEFAULT_SPIN_Y, null);
       }
     }
@@ -1390,7 +1825,8 @@
     // 两拍（仅高手档）：主要用来挑安全球——不进球的杆法尽量别把好打的位置留给对手。
     // 进球本身价值最高，所以对进球杆只做很轻的修正，避免“为了走位而不进球”。
     if (prof.twoPly && oppVal) score -= prof.twoPly * (potted ? 8 : 42) * oppVal;
-    score -= cand.power * 2.5;
+    if (prof === DIFFICULTY.legend) score -= Math.max(0, cand.power - 0.65) * 3;
+    else score -= cand.power * 2.5;
     return score;
   }
 

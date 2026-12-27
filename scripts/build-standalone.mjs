@@ -34,7 +34,7 @@ const OUT_DIR = path.join(ROOT, 'dist');
 const OUT_HTML = path.join(OUT_DIR, 'pro-pool.html');
 
 const APP_NAME = '一杆入袋 · PRO POOL';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 /** 契约要求的经典 script 加载顺序（docs/CONTRACT.md）。 */
 const EXPECTED_MODULE_ORDER = [

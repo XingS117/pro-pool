@@ -123,6 +123,7 @@
     this.shotTime = 0;
     this.timeoutT = 0;
     this.ai = { stage: 'idle', t: 0, plan: null };
+    this.remoteAim = null;
     this.matchResult = null;
     this.levelResult = null;
     this.lastAimError = 0;
@@ -364,6 +365,7 @@
     this.shotCtx = null;
     this.onlineMatchId = null;
     this._suppressNet = false;
+    this.remoteAim = null;
     this.time = 0;
     this.breakShot = true;
     this.openTable = true;
@@ -430,7 +432,6 @@
     this.breakShot = false;
     this.openTable = true;
     this.kitchenOnly = this.breakFoulChoice = this.breakEightChoice = false;
-    this.remoteAim = null;
     this.freeBallSeat = -1;
     this._suppressNet = this._awaitingSync = this._onlinePaused = false;
     this.ai = { stage: 'idle', t: 0, plan: null };
@@ -493,6 +494,7 @@
     this.matchResult = null;
     this.levelResult = null;
     this.ai = { stage: 'idle', t: 0, plan: null };
+    this.remoteAim = null;
     try { this.world = this.buildDemoWorld(); } catch (e) { this.world = null; }
     this.emit('menu', this.getState());
   };
@@ -747,8 +749,6 @@
     return true;
   };
 
-  /* 在线对战：接收对手的瞄准 / 蓄力 / 摆球状态（纯展示，不参与任何规则或物理）。
-     只在「对手回合」且本机处于静止 aim 阶段时接受；首次直接对齐，之后由 update 平滑过渡。 */
   Game.prototype.applyRemoteAim = function (m) {
     if (!m || this.mode !== 'online' || this.phase !== 'aim' || this.isHumanTurn()) return false;
     var prev = this.remoteAim;
@@ -967,13 +967,39 @@
     return this.cuePreview;
   };
 
+  Game.prototype._nearestValidDragPos = function (x, y, fbX, fbY) {
+    if (!this.world) return null;
+    var R = C.table.ballRadius;
+    var m = R + 0.004;
+    var maxX = this.kitchenOnly ? Math.min(C.table.width - m, C.table.width * 0.25) : (C.table.width - m);
+    var tx = U.clamp(x, m, maxX);
+    var ty = U.clamp(y, m, C.table.height - m);
+    if (this.isValidCuePos(tx, ty)) return { x: tx, y: ty };
+    if (fbX != null && fbY != null) {
+      var fx = U.clamp(fbX, m, maxX), fy = U.clamp(fbY, m, C.table.height - m);
+      if (this.isValidCuePos(tx, fy)) return { x: tx, y: fy };
+      if (this.isValidCuePos(fx, ty)) return { x: fx, y: ty };
+    }
+    var radii = [R * 0.55, R * 1.1, R * 1.75, R * 2.5];
+    for (var ri = 0; ri < radii.length; ri++) {
+      var rad = radii[ri];
+      for (var k = 0; k < 12; k++) {
+        var a = (k / 12) * Math.PI * 2;
+        var cx = U.clamp(tx + Math.cos(a) * rad, m, maxX);
+        var cy = U.clamp(ty + Math.sin(a) * rad, m, C.table.height - m);
+        if (this.isValidCuePos(cx, cy)) return { x: cx, y: cy };
+      }
+    }
+    return null;
+  };
+
   Game.prototype.placeCueAt = function (x, y) {
     if (this.phase !== 'aim' || !this.ballInHand || this.paused) return false;
     // 在线对战：摆自由球也必须轮到自己（防止非回合方抢摆）
     if (!this.isHumanTurn()) return false;
     if (!this.isValidCuePos(x, y)) {
       if (this.kitchenOnly && x > C.table.width * 0.25) {
-        this.emit('toast', { text: '开球违例 · 请在开球线左侧摆放母球', type: 'foul' });
+        this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
       }
       return false;
     }
@@ -1009,16 +1035,28 @@
     return !!this.ballInHand || !!this.ballReAdjust || !!this.cueDragging;
   };
 
-  /* 抓起母球并立刻移到 (x,y)：自由球模式下点哪抓哪，之后拖动跟手。 */
+  /* 抓起母球并立刻移到 (x,y)：自由球模式下支持抓起当前白球再拖动，
+     开球区外仅在按住母球本身附近时自动贴边入区，点击远端禁区则提示玩家在开球区摆球。 */
   Game.prototype.beginCueDrag = function (x, y) {
     if (!this.canGrabCue()) return false;
     var cue = this.world.getBall('cue');
     if (!cue) return false;
-    if (!this.isValidCuePos(x, y)) {
-      if (this.kitchenOnly && x > C.table.width * 0.25) {
-        this.emit('toast', { text: '开球违例 · 请在开球线左侧摆放母球', type: 'foul' });
+    var R = C.table.ballRadius;
+    var nearCue = Math.hypot(x - cue.x, y - cue.y) <= R * 5.0;
+    var targetX = x, targetY = y;
+    if (!this.isValidCuePos(targetX, targetY)) {
+      if (this.kitchenOnly && targetX > C.table.width * 0.25 && !nearCue) {
+        this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
+        return false;
       }
-      return false;
+      var resolved = this._nearestValidDragPos(targetX, targetY, cue.x, cue.y);
+      if (!resolved && nearCue) resolved = this.findSafeSpot(targetX, targetY);
+      if (!resolved) {
+        if (this.kitchenOnly) this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
+        return false;
+      }
+      targetX = resolved.x;
+      targetY = resolved.y;
     }
     this.cueDragging = true;
     this.breakFoulChoice = false;
@@ -1030,18 +1068,24 @@
     cue.pocketed = false;
     cue.pocketIndex = null;
     cue.vx = 0; cue.vy = 0;
-    cue.x = x; cue.y = y;
+    cue.x = targetX; cue.y = targetY;
     if (this.audio) this.audio.ui();
     this.emit('hud', this.getState());
     return true;
   };
 
-  /* 拖动中：非法位置（压着别的球 / 压袋口 / 出台）保持原位并返回 false。 */
+  /* 拖动中：遇开球线 / 障碍球 / 库边时自动贴边滑动，不因手指略越界而整颗卡死。 */
   Game.prototype.dragCueTo = function (x, y) {
     if (!this.cueDragging) return false;
     var cue = this.world && this.world.getBall('cue');
-    if (!cue || !this.isValidCuePos(x, y)) return false;
-    cue.x = x; cue.y = y; cue.vx = 0; cue.vy = 0;
+    if (!cue) return false;
+    if (this.isValidCuePos(x, y)) {
+      cue.x = x; cue.y = y; cue.vx = 0; cue.vy = 0;
+      return true;
+    }
+    var slid = this._nearestValidDragPos(x, y, cue.x, cue.y);
+    if (!slid) return false;
+    cue.x = slid.x; cue.y = slid.y; cue.vx = 0; cue.vy = 0;
     return true;
   };
 
@@ -1097,10 +1141,7 @@
         if (this.aimAngle < -Math.PI) this.aimAngle += Math.PI * 2;
       }
     }
-
-    // 在线对战：对手的瞄准角度 / 力度平滑（纯视觉，与本机瞄准的平滑互不干扰）
-    if (this.mode === 'online' && this.phase === 'aim' && !this.paused && !this._onlinePaused && !this.isHumanTurn() &&
-        this.remoteAim && this.remoteAim.active) {
+    if (this.mode === 'online' && this.phase === 'aim' && !this.paused && !this._onlinePaused && !this.isHumanTurn() && this.remoteAim && this.remoteAim.active) {
       var rDiff = U.angleDiff(this.remoteAim.targetAngle, this.remoteAim.angle);
       if (Math.abs(rDiff) > 0.00035) {
         var rRate = Math.abs(rDiff) > 0.35 ? Math.min(1, dt * 20) : Math.min(1, dt * 16);
@@ -1748,7 +1789,7 @@
       else coinsDelta = eco.pvpWin;
       if (match.mode === 'online' && match.onlineMatchId) {
         var key = match.onlineMatchId + ':' + match.onlineSeat;
-        var receipts = this.save.onlineResults || [];
+        var receipts = Array.isArray(this.save.onlineResults) ? this.save.onlineResults : [];
         if (receipts.indexOf(key) >= 0) coinsDelta = 0;
         else this.save.onlineResults = receipts.concat(key).slice(-16);
       }
@@ -1795,14 +1836,18 @@
     this.cueDragging = false;
     var cue = this.world && this.world.getBall('cue');
     if (!cue) { this.emit('ballinhand', this.getState()); return; }
+    var W = C.table.width, H = C.table.height;
     if (cue.active === false) {
       // 真落袋：球已消失在洞里，给一个合法默认摆放点等待玩家抓起。
-      var W = C.table.width, H = C.table.height;
       var spot = this.findSafeSpot(W * 0.25, H / 2);
       cue.x = spot.x; cue.y = spot.y;
       cue.active = true;
       cue.pocketed = false;
       cue.pocketIndex = null;
+    } else if (this.kitchenOnly && (cue.x > W * 0.25 || !this.isValidCuePos(cue.x, cue.y))) {
+      // 开球犯规线后自由球：若白球停在开球区外，自动先移入合法发球区，避免停在中前场导致玩家抓不起来。
+      var kSpot = this.findSafeSpot(W * 0.20, H / 2);
+      cue.x = kSpot.x; cue.y = kSpot.y;
     }
     // 母球仍在台上（含停在袋口/贴库）时保持原位：
     // 自由球是「玩家抓起来摆」，不是「把球从当前位置传送走」。
@@ -2075,6 +2120,7 @@
         spinY: rAim ? rAim.spinY : this.spinY,
         spinDirection: spinDirection,
         ballInHand: this.ballInHand,
+        kitchenOnly: !!this.kitchenOnly,
         ballReAdjust: this.ballReAdjust,
         cueDragging: this.cueDragging,
         cueAim: this.cue ? this.cue.aim : 1,
