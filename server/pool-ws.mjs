@@ -18,6 +18,9 @@ const EMPTY_TTL = 30 * 1000;          // 空房间 30 秒
 const CHAT_COOLDOWN_MS = 1200;        // 自由文字 / A档气泡冷却
 const THROW_COOLDOWN_MS = 2400;       // B档交互飞掷冷却
 const CHAT_MAX_CHARS = 40;            // 单条文本最长字符数
+const AIM_SYNC_MIN_INTERVAL_MS = 35;  // 瞄准状态同步最小间隔（每连接），防止刷消息
+const TABLE_W = 2.54;                 // 与 js/config.js 的球台尺寸一致，仅用于夹取摆球预览坐标
+const TABLE_H = 1.27;
 const EMOTES_META = Object.freeze({
   like:     { kind: 'bubble' },
   sad:      { kind: 'bubble' },
@@ -398,6 +401,47 @@ wss.on('connection', (ws) => {
         if (now - lastChatAt < CHAT_COOLDOWN_MS) return err(ws, 'CHAT_TOO_FAST', '发言太快，请稍候');
         lastChatAt = now;
         broadcast(room, { type: 'chat', seat: ctx.seat, kind: 'text', text, ts: now });
+        break;
+      }
+      case 'aim_sync': {
+        // 在线对战：当前出杆方实时上报瞄准 / 蓄力 / 摆球状态，只转发给对手座位。
+        // 纯展示用途：不校验杆号推进、不落库、不改房间状态；任何不满足条件的情况静默丢弃。
+        if (!ctx || !room || !room.started || room.finished || room.pausedAt || room.shooting) break;
+        if (room.turn !== ctx.seat) break;
+        if (room.protocol === 2 && (room.matchId !== m.matchId || room.version !== m.version)) break;
+        const now = Date.now();
+        // 状态标志（蓄力 / 摆球 / 拖球）变化的消息永远放行：客户端在标志变化时会立即补发一条，
+        // 它可能距上一条不足 35ms；若被限流丢掉，客户端去重后不会再补发，等待方就会卡在旧状态
+        // （例如对手松开取消蓄力后仍一直显示「对手蓄力中」）。纯数值更新仍按 35ms 限流。
+        // 硬下限 4ms 只用于挡住「交替翻转标志」绕过限流刷屏（正常客户端每帧最多发一条）。
+        const flags = (m.charging ? 1 : 0) | (m.ballInHand ? 2 : 0) | (m.dragging ? 4 : 0);
+        const gap = now - (ws._lastAimAt || 0);
+        if (gap < AIM_SYNC_MIN_INTERVAL_MS && (flags === ws._lastAimFlags || gap < 4)) break;
+        ws._lastAimAt = now;
+        ws._lastAimFlags = flags;
+        const other = room.seats[1 - ctx.seat];
+        if (!other || !other.connected) break;
+        const num = (v, lo, hi, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fb;
+        // Shift 微调可让客户端角度跨过 ±π：越界时规范到 (-π, π] 再转发，界内保持原值不引入浮点误差
+        let angle = (typeof m.angle === 'number' && isFinite(m.angle)) ? m.angle : 0;
+        if (angle > Math.PI || angle < -Math.PI) angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+        const hasCoord = typeof m.cueX === 'number' && isFinite(m.cueX) && typeof m.cueY === 'number' && isFinite(m.cueY);
+        send(other.ws, {
+          type: 'opponent_aim',
+          matchId: room.matchId,
+          version: room.version,
+          seat: ctx.seat,
+          angle,
+          power: num(m.power, 0, 1, 0),
+          spinX: num(m.spinX, -1, 1, 0),
+          spinY: num(m.spinY, -1, 1, 0),
+          charging: !!m.charging,
+          ballInHand: !!m.ballInHand,
+          dragging: !!m.dragging,
+          cueX: hasCoord ? num(m.cueX, 0, TABLE_W, 0) : null,
+          cueY: hasCoord ? num(m.cueY, 0, TABLE_H, 0) : null,
+          ts: now
+        });
         break;
       }
       case 'emote': {

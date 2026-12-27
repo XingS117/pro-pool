@@ -153,6 +153,8 @@
     joinRoom: function (code) { return requestRoom({ type: 'join_room', code: String(code) }, 'room_joined'); },
     rejoin: function (code, sc) { return requestRoom({ type: 'rejoin', code: String(code), seatCode: sc }, 'room_joined'); },
     sendShot: function (p) { return send(Object.assign({}, p, { type: 'shot' })); },
+    // 在线对战：向服务器广播本机（当前出杆方）的瞄准 / 蓄力 / 摆球状态，服务器只转发给对手
+    sendAim: function (p) { return send(Object.assign({}, p, { type: 'aim_sync' })); },
     settle: function (p) { return send(Object.assign({}, p, { type: 'settle' })); },
     cuePlaced: function (p) { return send(Object.assign({}, p, { type: 'cue_placed' })); },
     gameResult: function (r) { return send(Object.assign({}, r, { type: 'game_result' })); },

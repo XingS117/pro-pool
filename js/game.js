@@ -109,6 +109,7 @@
     this.kitchenOnly = false;
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
+    this.remoteAim = null;
     this.cuePreview = null;
     // 自由球放好之后还能再抓起来调整；cueDragging 表示正被手指/鼠标拖着
     this.ballReAdjust = false;
@@ -370,6 +371,7 @@
     this.kitchenOnly = false;
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
+    this.remoteAim = null;
     this.freeBallSeat = -1;
     this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
     this.cuePreview = null;
@@ -428,6 +430,7 @@
     this.breakShot = false;
     this.openTable = true;
     this.kitchenOnly = this.breakFoulChoice = this.breakEightChoice = false;
+    this.remoteAim = null;
     this.freeBallSeat = -1;
     this._suppressNet = this._awaitingSync = this._onlinePaused = false;
     this.ai = { stage: 'idle', t: 0, plan: null };
@@ -482,6 +485,7 @@
     this.kitchenOnly = false;
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
+    this.remoteAim = null;
     this.cuePreview = null;
     this.ballReAdjust = false;
     this.cueDragging = false;
@@ -554,6 +558,7 @@
     this.charging = this.cueDragging = false; this.cuePreview = null;
     this.chargeT = this.power = 0; this._chargeManual = null;
     this.ballReAdjust = !!s.ballReAdjust && this.isHumanTurn();
+    this.remoteAim = null;
     this.resetSpin();
     this.faceNearestTarget();
     this.emit("hud", this.getState());
@@ -734,10 +739,51 @@
     if (!p || !this.world) return false;
     if (p.snapshot && !this.applyState(p.snapshot)) return false;
     if (this.phase !== 'aim') return false;
+    this.remoteAim = null;
     this.aimAngle = this.aimTargetAngle = p.angle;
     this._aimSnap = null;
     this._suppressNet = !resumeShooter;
     this.executeShot(p.power, p.spinX, p.spinY, p.power);
+    return true;
+  };
+
+  /* 在线对战：接收对手的瞄准 / 蓄力 / 摆球状态（纯展示，不参与任何规则或物理）。
+     只在「对手回合」且本机处于静止 aim 阶段时接受；首次直接对齐，之后由 update 平滑过渡。 */
+  Game.prototype.applyRemoteAim = function (m) {
+    if (!m || this.mode !== 'online' || this.phase !== 'aim' || this.isHumanTurn()) return false;
+    var prev = this.remoteAim;
+    var ang = (typeof m.angle === 'number' && isFinite(m.angle))
+      ? m.angle : (prev ? prev.targetAngle : this.aimAngle);
+    var pwr = (typeof m.power === 'number' && isFinite(m.power)) ? U.clamp01(m.power) : 0;
+    var sx = (typeof m.spinX === 'number' && isFinite(m.spinX)) ? U.clamp(m.spinX, -1, 1) : 0;
+    var sy = (typeof m.spinY === 'number' && isFinite(m.spinY)) ? U.clamp(m.spinY, -1, 1) : 0;
+    var hasCoord = typeof m.cueX === 'number' && isFinite(m.cueX) && typeof m.cueY === 'number' && isFinite(m.cueY);
+    var first = !prev || !prev.active;
+    this.remoteAim = {
+      active: true,
+      angle: first ? ang : prev.angle,
+      targetAngle: ang,
+      power: first ? pwr : prev.power,
+      targetPower: pwr,
+      spinX: sx,
+      spinY: sy,
+      charging: !!m.charging,
+      ballInHand: !!m.ballInHand,
+      dragging: !!m.dragging,
+      cueX: hasCoord ? m.cueX : null,
+      cueY: hasCoord ? m.cueY : null,
+      updatedAt: Date.now()
+    };
+    // 对手摆自由球时把预览位置借给渲染层（只读展示，不改本机真实母球）；
+    // 坐标缺失或落在台外（对手悬停在非法位置）时清掉旧预览，不显示过期的落点。
+    if (m.ballInHand || m.dragging) {
+      var W = C.table.width, H = C.table.height, R = C.table.ballRadius;
+      var okPos = hasCoord && m.cueX >= R && m.cueX <= W - R && m.cueY >= R && m.cueY <= H - R;
+      if (okPos) this.cuePreview = { x: m.cueX, y: m.cueY };
+      else if (!this.ballInHand && !this.cueDragging) this.cuePreview = null;
+    } else if (!this.ballInHand && !this.cueDragging) {
+      this.cuePreview = null;
+    }
     return true;
   };
 
@@ -779,6 +825,7 @@
     this.kitchenOnly = false;
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
+    this.remoteAim = null;
 
     this.shotCtx = {
       firstHitId: null,
@@ -1049,6 +1096,23 @@
         if (this.aimAngle > Math.PI) this.aimAngle -= Math.PI * 2;
         if (this.aimAngle < -Math.PI) this.aimAngle += Math.PI * 2;
       }
+    }
+
+    // 在线对战：对手的瞄准角度 / 力度平滑（纯视觉，与本机瞄准的平滑互不干扰）
+    if (this.mode === 'online' && this.phase === 'aim' && !this.paused && !this._onlinePaused && !this.isHumanTurn() &&
+        this.remoteAim && this.remoteAim.active) {
+      var rDiff = U.angleDiff(this.remoteAim.targetAngle, this.remoteAim.angle);
+      if (Math.abs(rDiff) > 0.00035) {
+        var rRate = Math.abs(rDiff) > 0.35 ? Math.min(1, dt * 20) : Math.min(1, dt * 16);
+        this.remoteAim.angle += rDiff * rRate;
+        if (this.remoteAim.angle > Math.PI) this.remoteAim.angle -= Math.PI * 2;
+        if (this.remoteAim.angle < -Math.PI) this.remoteAim.angle += Math.PI * 2;
+      } else {
+        this.remoteAim.angle = this.remoteAim.targetAngle;
+      }
+      var pDiff = this.remoteAim.targetPower - this.remoteAim.power;
+      if (Math.abs(pDiff) > 0.001) this.remoteAim.power += pDiff * Math.min(1, dt * 18);
+      else this.remoteAim.power = this.remoteAim.targetPower;
     }
 
     if (this.phase === 'shooting') {
@@ -1467,6 +1531,7 @@
     if (this.phase !== 'aim' || (!this.breakFoulChoice && !this.breakEightChoice) || !this.isHumanTurn()) return false;
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
+    this.remoteAim = null;
     this.kitchenOnly = false;
     this.ballInHand = false;
     this.freeBallSeat = -1;
@@ -1975,8 +2040,16 @@
     var thinking = this.phase === 'aim' && !this.isHumanTurn() && this.ai.stage === 'think';
     var humanAim = this.phase === 'aim' && this.isHumanTurn();
     var aiWindup = this.phase === 'aim' && this.ai.stage === 'windup';
+    // 在线对战「对手回合」：等待方不画自己的辅助线/球杆，改画对手实时同步来的瞄准状态。
+    // 只有收到过对手瞄准数据（rAim）才显示球杆与瞄准线，否则会拿本机上次的角度画出假瞄准。
+    var remoteTurn = this.mode === 'online' && this.phase === 'aim' && !this.paused && !this._onlinePaused && !this._awaitingSync && !this.isHumanTurn();
+    var rAim = (remoteTurn && this.remoteAim && this.remoteAim.active) ? this.remoteAim : null;
+    var remoteBallInHand = remoteTurn && (
+      (typeof this.freeBallSeat === 'number' && this.freeBallSeat >= 0 && this.freeBallSeat !== this.onlineSeat) ||
+      !!(rAim && (rAim.ballInHand || rAim.dragging))
+    );
     var aimVisible = this.phase === 'aim' && !this.paused && !this.ballInHand && !this.cueDragging &&
-      !thinking && (humanAim || aiWindup);
+      !thinking && !remoteBallInHand && (humanAim || aiWindup || !!rAim);
     var targetIds = this.world ? this.getTargetIds(active) : [];
     // 开台阶段不把全部 14 颗球都高亮，避免视觉噪声；分组后/关卡再显示合法目标光环
     var highlightIds = this.mode === 'level' || (active && active.group) ? targetIds : [];
@@ -1990,20 +2063,22 @@
       paused: this.paused,
       mode: this.mode,
       aim: {
-        angle: this.aimAngle,
-        power: this.power,
-        charging: this.charging,
+        angle: rAim ? rAim.angle : this.aimAngle,
+        power: rAim ? rAim.power : (remoteTurn ? 0 : this.power),
+        charging: rAim ? !!rAim.charging : this.charging,
         visible: aimVisible,
-        guide: this.guideEnabled,
+        guide: remoteTurn ? false : this.guideEnabled,
         showCue: aimVisible,
-        spinX: this.spinX,
-        spinY: this.spinY,
+        isOpponent: remoteTurn,
+        remoteBallInHand: remoteBallInHand,
+        spinX: rAim ? rAim.spinX : this.spinX,
+        spinY: rAim ? rAim.spinY : this.spinY,
         spinDirection: spinDirection,
         ballInHand: this.ballInHand,
         ballReAdjust: this.ballReAdjust,
         cueDragging: this.cueDragging,
         cueAim: this.cue ? this.cue.aim : 1,
-        illegal: aimVisible ? this.getAimIllegal() : null,
+        illegal: (aimVisible && !remoteTurn) ? this.getAimIllegal() : null,
         cuePreview: this.cuePreview ? { x: this.cuePreview.x, y: this.cuePreview.y } : null
       },
       players: players,

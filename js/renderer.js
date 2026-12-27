@@ -1695,7 +1695,7 @@
     var cueVisible = cueBall && cueBall.active && aim.visible !== false;
     // 自由球/抓起母球时 aim.visible 是 false，但母球手势层必须照画
     var grabMode = !!(cueBall && cueBall.active &&
-      (aim.ballInHand || aim.cueDragging || aim.ballReAdjust));
+      (aim.ballInHand || aim.cueDragging || aim.ballReAdjust || aim.remoteBallInHand));
     if (cueVisible) this._updateCueGeom(aim, cueBall, this._getCueDef(state));
 
     this._drawTableFx();
@@ -1708,7 +1708,8 @@
     if (grabMode) this._drawBallInHand(cueBall, aim);
     if (cueVisible && aim.illegal) this._drawIllegalAim(aim);
 
-    if (cueVisible && aim.guide !== false) this._drawGuides(state, a, aim, cueBall, world);
+    if (cueVisible && aim.isOpponent) this._drawOpponentAim(state, a, cueBall);
+    else if (cueVisible && aim.guide !== false) this._drawGuides(state, a, aim, cueBall, world);
     else if (cueVisible && aim.guide === false) this._drawAimCrosshair(state, a, cueBall);
     if (cueVisible && aim.showCue !== false) {
       // 竖屏时把球杆裁在球台外框内：底部就是角度尺，杆子不能再穿过去压住控件
@@ -1718,10 +1719,14 @@
         ctx.beginPath();
         ctx.rect(fb.x, fb.y, fb.w, fb.h);
         ctx.clip();
+        if (aim.isOpponent) ctx.globalAlpha = 0.84;
         this._drawCue(state, aim, cueBall);
         ctx.restore();
       } else {
+        ctx.save();
+        if (aim.isOpponent) ctx.globalAlpha = 0.84;
         this._drawCue(state, aim, cueBall);
+        ctx.restore();
       }
     }
     if (cueVisible) this._drawSpinDot(cueBall, aim);
@@ -2039,6 +2044,31 @@
     ctx.restore();
   };
 
+  /* 对手回合：只画一条低调的虚线到第一接触点 + 一个小圈。
+   * 不画本机的完整辅助线（反射 / 目标球路径 / 幽灵球），既让等待方知道「对手在瞄哪」，
+   * 又不把对手的走位思路全部暴露。球杆由 _drawCue 以 0.84 透明度叠画。 */
+  Renderer.prototype._drawOpponentAim = function (state, a, cueBall) {
+    if (!a || !a.valid || !cueBall) return;
+    var ctx = this.ctx;
+    var R = this._ballDrawR();
+    var p0 = this.worldToScreen(cueBall.x, cueBall.y);
+    var sd = this._screenDir(a.dirX, a.dirY);
+    var sx = p0.x + sd.x * R * 1.05;
+    var sy = p0.y + sd.y * R * 1.05;
+    var ep = (a.hitType === 'ball')
+      ? this.worldToScreen(a.ghostX, a.ghostY)
+      : this.worldToScreen(a.hitX, a.hitY);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 226, 174, 0.42)';
+    ctx.lineWidth = Math.max(1.2, R * 0.09);
+    dashedLine(ctx, sx, sy, ep.x, ep.y, 5, 5);
+    ctx.beginPath();
+    ctx.arc(ep.x, ep.y, Math.max(2.5, R * 0.24), 0, TAU);
+    ctx.strokeStyle = 'rgba(245, 226, 174, 0.55)';
+    ctx.stroke();
+    ctx.restore();
+  };
+
   Renderer.prototype._drawGuides = function (state, a, aim, cueBall, world) {
     if (!a || !a.valid) return;
     var ctx = this.ctx;
@@ -2290,7 +2320,10 @@
     var ctx = this.ctx;
     var preview = (aim && aim.cuePreview) || null;
     var dragging = !!(aim && aim.cueDragging);
-    var inHand = !!(aim && aim.ballInHand);
+    var inHand = !!(aim && (aim.ballInHand || aim.remoteBallInHand));
+    // 在线对手摆自由球：只画半透明预览（跟着对手同步来的位置走），
+    // 不画“可以抓”的旋转环和抓手箭头——本机此刻不能操作这颗球。
+    var remoteOnly = !!(aim && aim.remoteBallInHand && !aim.ballInHand && !aim.cueDragging && !aim.ballReAdjust);
     var px = preview ? preview.x : cueBall.x;
     var py = preview ? preview.y : cueBall.y;
     var s = this.worldToScreen(px, py);
@@ -2332,39 +2365,41 @@
       ctx.fill();
     }
 
-    // 旋转虚线环：明确的“可以抓/正在抓”信号
-    ctx.save();
-    ctx.translate(s.x, s.y);
-    ctx.rotate(this.time * 0.7);
-    ctx.setLineDash([Math.max(2.5, r * 0.62), Math.max(2.5, r * 0.46)]);
-    ctx.lineDashOffset = -this.time * r * 1.6;
-    ctx.strokeStyle = 'rgba(180,224,255,' + (0.26 + 0.3 * alpha * (0.5 + 0.5 * pulse)).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1, r * 0.10);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * (1.85 + 0.14 * pulse * (strong ? 0 : 1)), 0, TAU);
-    ctx.stroke();
-    ctx.restore();
+    if (!remoteOnly) {
+      // 旋转虚线环：明确的“可以抓/正在抓”信号
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(this.time * 0.7);
+      ctx.setLineDash([Math.max(2.5, r * 0.62), Math.max(2.5, r * 0.46)]);
+      ctx.lineDashOffset = -this.time * r * 1.6;
+      ctx.strokeStyle = 'rgba(180,224,255,' + (0.26 + 0.3 * alpha * (0.5 + 0.5 * pulse)).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1, r * 0.10);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (1.85 + 0.14 * pulse * (strong ? 0 : 1)), 0, TAU);
+      ctx.stroke();
+      ctx.restore();
 
-    // 左右两只“抓手”箭头：告诉玩家这颗球可以按住拖动
-    var grip = Math.max(3.5, r * 0.52);
-    var arm = Math.max(5, r * 0.9);
-    ctx.strokeStyle = 'rgba(255,240,205,' + (0.45 + 0.45 * alpha).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1.3, r * 0.15);
-    ctx.lineCap = 'round';
-    var reach = r * (1.9 + 0.10 * pulse * (strong ? 0 : 1));
-    for (var side = -1; side <= 1; side += 2) {
-      var bx = s.x + side * reach;
-      ctx.beginPath();
-      ctx.moveTo(bx - side * grip, s.y - arm);
-      ctx.lineTo(bx, s.y);
-      ctx.lineTo(bx - side * grip, s.y + arm);
-      ctx.stroke();
-      var by = s.y + side * reach;
-      ctx.beginPath();
-      ctx.moveTo(s.x - arm, by - side * grip);
-      ctx.lineTo(s.x, by);
-      ctx.lineTo(s.x + arm, by - side * grip);
-      ctx.stroke();
+      // 左右两只“抓手”箭头：告诉玩家这颗球可以按住拖动
+      var grip = Math.max(3.5, r * 0.52);
+      var arm = Math.max(5, r * 0.9);
+      ctx.strokeStyle = 'rgba(255,240,205,' + (0.45 + 0.45 * alpha).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.3, r * 0.15);
+      ctx.lineCap = 'round';
+      var reach = r * (1.9 + 0.10 * pulse * (strong ? 0 : 1));
+      for (var side = -1; side <= 1; side += 2) {
+        var bx = s.x + side * reach;
+        ctx.beginPath();
+        ctx.moveTo(bx - side * grip, s.y - arm);
+        ctx.lineTo(bx, s.y);
+        ctx.lineTo(bx - side * grip, s.y + arm);
+        ctx.stroke();
+        var by = s.y + side * reach;
+        ctx.beginPath();
+        ctx.moveTo(s.x - arm, by - side * grip);
+        ctx.lineTo(s.x, by);
+        ctx.lineTo(s.x + arm, by - side * grip);
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
@@ -2991,8 +3026,8 @@
     this._ballR = r;
     var spr = this._ensureBallSprites(r);
     var i, b, s, sh;
-    // 自由球未落位时母球在“手里”，由 _drawBallInHand 画成半透明预览
-    var inHand = !!(state && state.aim && state.aim.ballInHand);
+    // 自由球未落位时母球在“手里”，由 _drawBallInHand 画成半透明预览（含在线对手摆球）
+    var inHand = !!(state && state.aim && (state.aim.ballInHand || state.aim.remoteBallInHand));
 
     // 接触阴影先全部绘制（每球 1 次 drawImage）
     for (i = 0; i < balls.length; i++) {

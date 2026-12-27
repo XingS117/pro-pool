@@ -1629,6 +1629,11 @@ function bindPowerTrack() {
       online.sending = false;
       if (online.pending) onOnlineSettled(online.pending);
     });
+    // 对手实时瞄准 / 蓄力 / 摆球状态（服务器只转发，不参与规则）。旧版本号的消息直接丢弃。
+    Pool.Net.on('opponent_aim', function (m) {
+      if (!currentMatch(m) || m.version < online.version) return;
+      if (game && game.applyRemoteAim) game.applyRemoteAim(m);
+    });
     Pool.Net.on('opponent_shot', function (m) {
       if (!currentMatch(m) || m.version < online.version) return;
       online.version = m.version + 1;
@@ -2427,6 +2432,15 @@ function bindPowerTrack() {
     else if (s.paused) text = '球局已暂停';
     else if (s.phase === 'shooting') text = '球在滚动 · 等待停稳';
     else if (s.cueDragging) text = '抓着母球拖动 · 松手放下';
+    else if (s.mode === 'online' && online.active && s.activePlayer !== online.mySeat) {
+      // 在线对战 · 对手回合：等待方不能只看到「移动鼠标瞄准」的本机操作提示，
+      // 要明确告诉等待方对手此刻在干什么（摆球 / 瞄准 / 蓄力 / 还没动静）。
+      var ra = game && game.remoteAim;
+      if (game && (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging)))) text = '对手获得自由球 · 正在摆球…';
+      else if (ra && (ra.charging || ra.power > 0.03)) text = '对手蓄力出杆中… (' + Math.round((ra.power || 0) * 100) + '%)';
+      else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) text = '对手正在瞄准球路…';
+      else text = '对手回合 · 等待对手出杆';
+    }
     else if (s.mode === 'level' && s.ballInHand) text = isTouchDevice ? '自由球 · 按住球桌拖动母球，松手放下' : '自由球 · 移动鼠标预览位置 · 按住拖到想要的位置';
     else if (s.ballReAdjust && !s.isAI) text = isTouchDevice ? '母球已放好 · 还能再按住母球拖动 · 也可以直接瞄准' : '母球已放好 · 还能再按住母球拖动调整 · 也可以直接瞄准';
     else if (s.ballInHand && !s.isAI) text = isTouchDevice ? '对手犯规 · 自由球：按住球桌拖动母球摆放' : '对手犯规 · 自由球：移动鼠标预览位置 · 按住拖到想要的位置';
@@ -2436,7 +2450,7 @@ function bindPowerTrack() {
     else if (s.charging) text = isTouchDevice ? '蓄力中 · 松手击球' : '蓄力中 · 松开左键出杆';
     else if (s.mode === 'level') text = '剩余 ' + Math.max(0, s.maxShots - s.shots) + ' 杆 · ' + (isTouchDevice ? '拖动瞄准 · 按住出杆键蓄力' : '移动鼠标瞄准，按住左键蓄力');
     else text = isTouchDevice ? '拖动球桌瞄准 · 按住「蓄力出杆」蓄力 · 松开击球' : '移动鼠标瞄准 · 按住左键蓄力 · 松开击球 · ←→ 微调';
-    hint.textContent = text;
+    if (hint.textContent !== text) hint.textContent = text;
   }
 
   function updateTurnTimer(s) {
@@ -2459,13 +2473,77 @@ function bindPowerTrack() {
     el.classList.toggle("urgent", left <= 5);
   }
 
+  var lastAimSyncAt = 0, lastAimSent = null;
+  /* 在线对战：把本机（当前出杆方）的瞄准 / 蓄力 / 摆球状态实时同步给对手。
+     与微信小游戏 maybeSyncOnlineAim 同一套做法：只在轮到本机且处于静止 aim 阶段时发送；
+     85ms 节流，蓄力 / 拖球 / 摆球等状态标志变化时立即发送；数值不变不重发。 */
+  function maybeSyncOnlineAim(s) {
+    if (!game || game.mode !== 'online' || !online.active || !Pool.Net || !Pool.Net.sendAim) return;
+    if (s.phase !== 'aim' || s.paused || game._onlinePaused || game._awaitingSync || !game.isHumanTurn()) {
+      lastAimSent = null;
+      return;
+    }
+    // 摆球预览：自由球悬停用 game.cuePreview（getState 里没有这个字段），拖动中直接取真实母球
+    var cp = (game.cuePreview && typeof game.cuePreview.x === 'number')
+      ? game.cuePreview
+      : (s.cueDragging && game.world && game.world.getBall ? game.world.getBall('cue') : null);
+    var cx = cp && typeof cp.x === 'number' ? Math.round(cp.x * 1000) / 1000 : null;
+    var cy = cp && typeof cp.y === 'number' ? Math.round(cp.y * 1000) / 1000 : null;
+    // Shift 微调可让角度跨过 ±π：先规范到 (-π, π]，与出杆时发给服务器的规范角保持一致
+    var rawAng = s.aimAngle || 0;
+    if (!isFinite(rawAng)) rawAng = 0;
+    if (rawAng > Math.PI || rawAng < -Math.PI) rawAng = Math.atan2(Math.sin(rawAng), Math.cos(rawAng));
+    var ang = Math.round(rawAng * 10000) / 10000;
+    var pwr = Math.round((s.power || 0) * 100) / 100;
+    var sx = Math.round((s.spinX || 0) * 100) / 100;
+    var sy = Math.round((s.spinY || 0) * 100) / 100;
+    var chg = !!s.charging, bih = !!s.ballInHand, drg = !!s.cueDragging;
+    var same = lastAimSent &&
+      lastAimSent.ang === ang && lastAimSent.pwr === pwr &&
+      lastAimSent.sx === sx && lastAimSent.sy === sy &&
+      lastAimSent.chg === chg && lastAimSent.bih === bih &&
+      lastAimSent.drg === drg && lastAimSent.cx === cx && lastAimSent.cy === cy;
+    if (same) return;
+    var urgent = !lastAimSent || lastAimSent.chg !== chg || lastAimSent.drg !== drg || lastAimSent.bih !== bih;
+    var now = Date.now();
+    if (!urgent && now - lastAimSyncAt < 85) return;
+    lastAimSyncAt = now;
+    lastAimSent = { ang: ang, pwr: pwr, sx: sx, sy: sy, chg: chg, bih: bih, drg: drg, cx: cx, cy: cy };
+    Pool.Net.sendAim(stamp({
+      angle: ang,
+      power: s.power || 0,
+      spinX: s.spinX || 0,
+      spinY: s.spinY || 0,
+      charging: chg,
+      ballInHand: bih,
+      dragging: drg,
+      cueX: cx,
+      cueY: cy
+    }));
+  }
+
   function updateLiveUI() {
     if (!game) return;
     var s = game.getState();
+    maybeSyncOnlineAim(s);
     updatePowerUI(s);
     updateAngleUI(s);
     updateTurnTimer(s);
     updateTouchShootState(s);
+    // 在线对战 · 对手回合：提示与回合标签跟着对手实时状态走（瞄准 / 蓄力 / 摆球）
+    if (s.mode === 'online' && online.active && s.phase === 'aim' && s.activePlayer !== online.mySeat) {
+      updateHint(s);
+      var tl = $('turn-label');
+      if (tl) {
+        var ra = game.remoteAim;
+        var oppText;
+        if (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging))) oppText = '对手摆球中';
+        else if (ra && (ra.charging || ra.power > 0.03)) oppText = '对手蓄力中';
+        else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) oppText = '对手瞄准中';
+        else oppText = '对手回合';
+        if (tl.textContent !== oppText) tl.textContent = oppText;
+      }
+    }
     // 击球点指示（同步节流：仅变化时写 DOM）
     if (Math.abs(s.spinX - lastSpin.x) > 0.001 || Math.abs(s.spinY - lastSpin.y) > 0.001) {
       setSpinUI(s.spinX, s.spinY);

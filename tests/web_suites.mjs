@@ -7,12 +7,14 @@ export const nodeTests = [
   'tests/ai_aimable.test.js','tests/ai_tiers.test.js','tests/ai_lipcheck.js','tests/ai_runout.js',
   'tests/ai_e2e_hard.js','tests/full_audit.js',
   'tests/net_server.test.mjs','tests/net_e2e.test.mjs',
+  'tests/net_aim_sync.test.mjs','tests/online_aim_sync.test.mjs',
   'tests/regressions_online_cues.test.mjs','tests/web_regressions.test.js'
 ];
 export const pyTests = [
   'tests/e2e_acceptance.py','tests/soak.py','tests/browser_audit.py',
   'tests/spin_ui_audit.py','tests/ghost_ball_ui.py','tests/cross_browser.test.py',
-  'tests/master_acceptance.py','tests/online_chat_emote.test.py','tests/web_stability.py'
+  'tests/master_acceptance.py','tests/online_chat_emote.test.py','tests/web_stability.py',
+  'tests/online_aim_sync.test.py'
 ];
 export const fixtures = [
   'tests/run_all.mjs', 'tests/web_suites.mjs', 'tests/pool_local.py', 'tests/local_ws.mjs',
