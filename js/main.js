@@ -2053,11 +2053,42 @@ function bindPowerTrack() {
     }
     pendingShopPurchase = { kind: kind, id: id };
     var coinsNow = (save && save.coins) || 0;
-    var leftCoins = Math.max(0, coinsNow - (item.price || 0));
-    var titleEl = $('shop-confirm-title'), descEl = $('shop-confirm-desc'), kickerEl = $('shop-confirm-kicker');
-    if (kickerEl) kickerEl.textContent = kind === 'cue' ? 'BUY CUE' : 'UNLOCK EMOTE';
-    if (titleEl) titleEl.textContent = (kind === 'cue' ? '确认购买球杆「' : '确认购买表情「') + item.name + '」？';
-    if (descEl) descEl.textContent = '将花费 ' + item.price + ' 金币' + (kind === 'cue' ? '并自动装备' : '解锁互动') + '（当前 ' + coinsNow + ' → 购后剩余 ' + leftCoins + ' 金币）。';
+    var price = item.price || 0;
+    var leftCoins = Math.max(0, coinsNow - price);
+    var isCue = kind === 'cue';
+    var kickerEl = $('shop-confirm-kicker'), titleEl = $('shop-confirm-title');
+    if (kickerEl) kickerEl.textContent = isCue ? 'BUY CUE' : 'UNLOCK EMOTE';
+    if (titleEl) titleEl.textContent = isCue ? '确认购买球杆' : '确认购买表情';
+    /* 预览卡片：复用商店球杆插图/属性条与表情视觉，给确认弹窗一个视觉锚点 */
+    var previewEl = $('shop-confirm-preview');
+    if (previewEl) {
+      if (isCue) {
+        previewEl.innerHTML =
+          '<div class="shop-cue-visual">' + cueArt(item) + '</div>' +
+          '<div class="shop-confirm-name">' + item.name + '</div>' +
+          '<div class="shop-confirm-sub">' + item.en + ' · ' + (item.role || '均衡型') + '</div>' +
+          '<div class="shop-stats shop-confirm-stats">' +
+            shopStat('力量', item.power) + shopStat('旋转', item.spin) + shopStat('辅助线', item.aim) +
+          '</div>';
+      } else {
+        var kindLabel = item.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效';
+        previewEl.innerHTML =
+          '<div class="shop-emote-visual shop-confirm-emote"><span class="shop-emote-ico">' + item.icon + '</span><span class="shop-emote-caption">「' + item.caption + '」</span></div>' +
+          '<div class="shop-confirm-name">' + item.name + '</div>' +
+          '<div class="shop-confirm-sub">' + item.en + ' · ' + kindLabel + '</div>' +
+          '<p class="shop-confirm-desc">' + item.desc + '</p>';
+      }
+    }
+    var costEl = $('shop-confirm-cost'), noteEl = $('shop-confirm-note');
+    var nowEl = $('shop-confirm-now'), leftEl = $('shop-confirm-left');
+    if (costEl) costEl.textContent = String(price);
+    if (noteEl) {
+      noteEl.textContent = isCue
+        ? ('购买后自动装备' + (item.starsRequired ? ' · 已满足 ' + item.starsRequired + ' 星门槛' : ''))
+        : '购买后永久解锁';
+    }
+    if (nowEl) nowEl.textContent = String(coinsNow);
+    if (leftEl) leftEl.textContent = String(leftCoins);
     if (audio) audio.ui();
     showScreen('shop-confirm', true);
   }

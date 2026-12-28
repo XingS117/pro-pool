@@ -540,12 +540,24 @@
     </section>
 
     <section class="screen modal-screen" id="screen-shop-confirm">
-      <div class="modal narrow">
+      <div class="modal shop-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="shop-confirm-title">
         <button class="modal-close" id="btn-shop-confirm-x" aria-label="取消购买">×</button>
-        <span class="modal-kicker" id="shop-confirm-kicker">CONFIRM PURCHASE</span>
-        <h2 id="shop-confirm-title">确认购买</h2>
-        <p class="modal-sub" id="shop-confirm-desc">确认消耗金币购买？</p>
-        <div class="modal-actions">
+        <span class="modal-kicker" id="shop-confirm-kicker">BUY CUE</span>
+        <h2 id="shop-confirm-title">确认购买球杆</h2>
+        <div class="shop-confirm-preview" id="shop-confirm-preview"></div>
+        <div class="shop-confirm-price">
+          <div class="shop-confirm-cost">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5v9M9.8 9.5h3.5a1.8 1.8 0 0 1 0 3.5h-2.6a1.8 1.8 0 0 0 0 3.5h3.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+            <span>花费</span><b id="shop-confirm-cost">0</b><span>金币</span>
+          </div>
+          <div class="shop-confirm-note" id="shop-confirm-note">购买后自动装备</div>
+          <div class="shop-confirm-balance">
+            <div class="shop-confirm-bal-cell"><span>当前余额</span><b id="shop-confirm-now">0</b></div>
+            <span class="shop-confirm-bal-arrow" aria-hidden="true">→</span>
+            <div class="shop-confirm-bal-cell is-left"><span>购后剩余</span><b id="shop-confirm-left">0</b></div>
+          </div>
+        </div>
+        <div class="modal-actions shop-confirm-actions">
           <button class="btn-ghost" id="btn-shop-confirm-cancel">取消</button>
           <button class="btn-primary" id="btn-shop-confirm-ok">确认购买</button>
         </div>
