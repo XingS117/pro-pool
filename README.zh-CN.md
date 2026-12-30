@@ -1,6 +1,7 @@
 # 一杆入袋 · PRO POOL
 
 [![在线试玩](https://img.shields.io/badge/▶_在线试玩-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
+[![下载安装包](https://img.shields.io/badge/⬇_下载安装包-Windows_·_macOS_·_Linux-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![许可证: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-球台与球杆)
 [![多语言](https://img.shields.io/badge/多语言-6_种语言-e3a33d)](#六种语言)
@@ -21,13 +22,27 @@
 - 静态镜像（单人挑战、双人对战、关卡、商店与 3D）：**<https://xings117.github.io/pro-pool/>**
 - 多语言：在网址后加上 `?lang=en` · `zh-CN` · `zh-TW` · `ja` · `ko` · `es`，或随时在主菜单 / 暂停面板的语言按钮中切换。
 
+## ⬇ 下载与安装
+
+各平台安装包统一挂在 **[GitHub Releases 页面](https://github.com/XingS117/pro-pool/releases/latest)**，大家可以直接从 GitHub 下载到本地玩。桌面版用 Electron 外壳打包同一份离线单文件游戏，联机时连接与网页版相同的房间服务器。
+
+| 平台 | 安装包 | 说明 |
+|---|---|---|
+| **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe`（安装版：桌面 + 开始菜单快捷方式）· `PRO-POOL-1.3.0-win-x64-Portable.exe`（免安装便携版） | 已验证：静默安装、启动、3D 渲染、卸载 |
+| **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage`（便携）· `PRO-POOL-1.3.0-linux-amd64.deb` | AppImage `chmod +x` 后直接运行；deb 用 `sudo apt install ./PRO-POOL-*.deb` |
+| **macOS** 11+ · Intel 与 Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg`（另有 `.zip`） | 由 [`desktop-build` 工作流](.github/workflows/desktop-build.yml) 或在 Mac 上执行 `npm run dist:mac` 构建 |
+| **安卓 · 苹果手机 · 鸿蒙手机** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/> → **Chrome / Edge**：菜单 →「安装应用 / 添加到主屏幕」；**iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」。会得到桌面图标、独立窗口，并支持离线游玩。 |
+
+- **桌面安装包未做代码签名**（没有购买代码签名证书）：Windows 若弹出 SmartScreen，点「更多信息 → 仍要运行」；macOS 首次打开请右键 App →「打开」（或执行 `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`）。
+- 桌面壳源码、构建脚本与各平台细节见 [`desktop/README.md`](desktop/README.md)。
+
 ## 1.3.0 新特性
 
 - **3D 渲染（WebGL2 + Three.js）**：立体球台、胡桃木框、6 个真实袋口、防雾棚拍感球体与清晰球号牌，以及 **10 支程序化建模的 3D 球杆**，带出杆前冲回弹动画与桌面软阴影。
 - **视角与画质**：快捷切换 **标准俯视 (0°)** / **3D 微倾 (10°)**（平滑过渡），可选「柔和运镜」（开球拉远、滚球轻跟、落袋变焦脉冲，瞄准阶段严格归零），低配设备自动分档降级（`high → balanced → lite → 2D`）。经典 Canvas 2D 随时一键切回（暂停 → 画面效果：3D 立体 / 经典 2D）。
 - **六种语言**：English、简体中文、繁體中文、日本語、한국어、Español。按浏览器语言自动识别（非中文海外系统默认英文），支持 URL 参数与游戏内选择器覆盖、本地持久化、局内实时切换；**不同语言的两位玩家可以同房联机**。
 - **在线对战**：4 位房间号、对手瞄准/蓄力实时预览、文字聊天、快捷短语、8 款可飞掷互动表情、暂停/恢复、断线续杆、再来一局、45 秒权威杆计时。
-- **微信小游戏同步**：微信小游戏 1.3.0 在主画布 WebGL2 上运行同一套 Three.js 渲染器（离屏 UI 合成），1.2.x 已上线、1.3.0 已提交审核。
+- **微信小游戏同步**：微信小游戏 1.3.0 在主画布 WebGL2 上运行同一套 Three.js 渲染器（离屏 UI 合成）；**1.3.0 已通过审核并于 2026-12-31 正式上线**。
 
 ## 截图
 
@@ -82,6 +97,8 @@
 ### 桌面 + 手机
 - 竖屏手机自动切换为竖向球台、左右对称 34px 操控窄轨、独立按住蓄力 SHOOT 按钮与下拉力度条，以及 ±0.05° / ±0.01° 精细角度微调。
 - 桌面端提供角度尺、键盘快捷键与 11 档击球点面板。
+- **随处可安装**：网站带 PWA manifest 与 Service Worker（应用外壳缓存优先、HTML 网络优先，离线刷新已验证），安卓、iPhone / iPad 与鸿蒙手机无需应用商店即可「添加到主屏幕 / 安装应用」；桌面端 Chrome / Edge 也能安装成独立窗口应用。
+- **桌面原生安装包**：Electron 外壳（`desktop/`）把单文件构建打包为 Windows（NSIS 安装版 + 便携版）、Linux（AppImage + deb）与 macOS（由 `desktop-build` 工作流产出 dmg/zip）：F11 全屏、单实例、外链用系统浏览器打开，联机走正式服务器。
 
 ### 无需下载的声音
 - WebAudio 合成 + 内嵌短 CC 采样（base64），无需请求任何外部音频文件。
@@ -94,8 +111,11 @@
 | 目标 | 命令 / 操作 |
 |---|---|
 | 在线玩 | 打开 **<https://xingshuwen.com/games/pool/>** |
+| 安装桌面版 | 到 **[GitHub Releases](https://github.com/XingS117/pro-pool/releases/latest)** 下载（Windows / Linux / macOS） |
+| 安装到手机 | 打开网页 →「安装应用 / 添加到主屏幕」（安卓 · iOS · 鸿蒙） |
 | 本地玩 | 双击 `index.html`（Windows 可用 `启动游戏.bat`） |
 | 构建单文件 | `node scripts/build-standalone.mjs` → `dist/pro-pool.html` |
+| 构建桌面安装包 | `cd desktop && npm install && npm run dist:win`（`dist:linux`、`dist:mac`） |
 | 跑测试 | `node tests/run_all.mjs` |
 
 游玩与开发都**不需要构建步骤**——游戏是挂在 `window.Pool` 上的经典 `<script>` 文件。`index.html` 同样可直接作为静态站点部署（GitHub Pages 即如此）。
@@ -161,6 +181,9 @@ js/levels.js          12 个关卡布局
 js/game.js            规则、回合、犯规、计分与联机状态钩子
 js/main.js            输入、UI 绑定、多语言实时刷新、主循环
 js/net.js + server/   联机客户端与 WebSocket 房间服务
+manifest.webmanifest、sw.js、icon-*.png、apple-touch-icon.png   PWA 安装与离线 Service Worker
+desktop/              Electron 外壳：Windows / macOS / Linux 安装包（见 desktop/README.md）
+.github/workflows/    Pages 部署 + 桌面安装包构建（Windows · macOS · Linux）
 scripts/              单文件构建、小游戏构建、开源导出
 tests/                Node + Playwright 套件（网页 + 小游戏）
 docs/                 部署指南、署名、截图、素材

@@ -1,6 +1,7 @@
 # 一杆入袋 · PRO POOL
 
 [![Play Online](https://img.shields.io/badge/▶_Play_Online-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
+[![Download](https://img.shields.io/badge/⬇_Download-Windows_·_macOS_·_Linux-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-table--cues)
 [![i18n](https://img.shields.io/badge/i18n-6_languages-e3a33d)](#six-languages)
@@ -21,13 +22,27 @@
 - Static mirror (solo, pass & play, puzzle, shop, 3D): **<https://xings117.github.io/pro-pool/>**
 - Languages: open the site with `?lang=en` · `zh-CN` · `zh-TW` · `ja` · `ko` · `es`, or switch anytime from the language button in the menu / pause panel.
 
+## ⬇ Download & install
+
+Prebuilt packages are attached to the **[GitHub Releases page](https://github.com/XingS117/pro-pool/releases/latest)** — everyone can download them straight from GitHub. The desktop app bundles the same offline single-file game in an Electron shell and connects to the same online room server as the website.
+
+| Platform | Package | Notes |
+|---|---|---|
+| **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe` (installer: desktop + Start Menu shortcuts) · `PRO-POOL-1.3.0-win-x64-Portable.exe` (single-file portable) | Verified: silent install, launch, 3D renderer, uninstall |
+| **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage` (portable) · `PRO-POOL-1.3.0-linux-amd64.deb` | `chmod +x` the AppImage, or `sudo apt install ./PRO-POOL-*.deb` |
+| **macOS** 11+ · Intel & Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg` (plus `.zip`) | Built by the [`desktop-build` workflow](.github/workflows/desktop-build.yml) or locally with `npm run dist:mac` on a Mac |
+| **Android · iPhone · HarmonyOS** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/> → **Chrome / Edge (Android, desktop)**: menu → *Install app* / *Add to Home screen*; **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*. Adds a home-screen icon, standalone window and offline play. |
+
+- **Desktop builds are unsigned** (no code-signing certificate): on Windows choose *More info → Run anyway* if SmartScreen appears; on macOS right-click the app → *Open* (or `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`).
+- Desktop source, build scripts and per-platform details: [`desktop/README.md`](desktop/README.md).
+
 ## What's new in 1.3.0
 
 - **3D rendering (WebGL2 + Three.js)** — full 3D table, walnut frame, six true pockets, anti-fog studio balls with crisp medallions, and **10 procedurally modelled 3D cues** with lunge/recoil strike animation and soft table shadows.
 - **Camera & quality** — toggle **Standard top-down (0°)** / **3D tilt (10°)** with a smooth transition, optional gentle camera motion (break pull-back, rolling follow, pocket pulse) that locks to zero during aiming, and automatic quality tiers (`high → balanced → lite → 2D`) on low-end devices. Classic Canvas 2D is always one switch away (Pause → Render: 3D / Classic 2D).
 - **Six languages** — English, 简体中文, 繁體中文, 日本語, 한국어, Español. Auto-detected from the browser (non-CJK overseas browsers default to English), overridable by URL or the in-game picker, persisted locally, and switchable live mid-match — **two players on different languages can share an online room**.
 - **Online match** — 4-digit room code, live opponent aim/charge preview, text chat, quick phrases, 8 throwable emotes, pause/resume, reconnect mid-shot, rematch, 45-second shot clock.
-- **WeChat Mini Game parity** — the WeChat Mini Game version (1.3.0) runs the same Three.js renderer on its main WebGL2 canvas with an offscreen UI composite; 1.2.x is live and 1.3.0 has been submitted for review.
+- **WeChat Mini Game parity** — the WeChat Mini Game version (1.3.0) runs the same Three.js renderer on its main WebGL2 canvas with an offscreen UI composite; **1.3.0 passed review and is live on WeChat since 2026-12-31**.
 
 ## Screenshots
 
@@ -82,6 +97,8 @@
 ### Desktop + mobile
 - Portrait phones get a vertical table, symmetric 34 px control rails, dedicated hold-to-charge SHOOT button and pull-down power bar, plus ±0.05° / ±0.01° fine-angle controls.
 - Desktop gets a fine angle ruler, keyboard shortcuts and an 11-point spin panel overlay.
+- **Installable everywhere** — the website ships a PWA manifest and a service worker (cache-first app shell, network-first HTML, offline reload verified), so Android, iPhone/iPad and HarmonyOS phones can *Add to Home Screen* / *Install app* without any app store; Chrome/Edge on desktop can install it as a windowed app too.
+- **Native desktop packages** — an Electron shell (`desktop/`) wraps the single-file build for Windows (NSIS installer + portable), Linux (AppImage + deb) and macOS (dmg/zip via the `desktop-build` workflow): F11 fullscreen, single-instance, external links in the system browser, and online play through the production relay.
 
 ### Sound without downloads
 - WebAudio synthesis plus short embedded Creative Commons samples (base64). No external audio files are requested.
@@ -94,8 +111,11 @@
 | Goal | Command / action |
 |---|---|
 | Play online | open **<https://xingshuwen.com/games/pool/>** |
+| Install desktop app | download from **[GitHub Releases](https://github.com/XingS117/pro-pool/releases/latest)** (Windows / Linux / macOS) |
+| Install on a phone | open the site → *Install app* / *Add to Home Screen* (Android · iOS · HarmonyOS) |
 | Play locally | double-click `index.html` (or `启动游戏.bat` on Windows) |
 | Build single file | `node scripts/build-standalone.mjs` → `dist/pro-pool.html` |
+| Build desktop packages | `cd desktop && npm install && npm run dist:win` (`dist:linux`, `dist:mac`) |
 | Run the test suite | `node tests/run_all.mjs` |
 
 No build step is required to play or develop — the game is plain classic `<script>` files on `window.Pool`. `index.html` also works when served as static files (GitHub Pages does exactly that).
@@ -161,6 +181,9 @@ js/levels.js          12 puzzle layouts
 js/game.js            rules, turns, fouls, scoring, online state hooks
 js/main.js            input, UI wiring, i18n live updates, loop
 js/net.js + server/   multiplayer client and WebSocket room service
+manifest.webmanifest, sw.js, icon-*.png, apple-touch-icon.png   PWA install + offline service worker
+desktop/              Electron shell for Windows / macOS / Linux installers (see desktop/README.md)
+.github/workflows/    Pages deploy + desktop installer builds (Windows · macOS · Linux)
 scripts/              single-file build, minigame build, open-source export
 tests/                Node + Playwright suites (web + minigame)
 docs/                 deploy guide, credits, screenshots, assets

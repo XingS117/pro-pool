@@ -27,6 +27,21 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"一杆入袋 · PRO POOL","alternateName":"PRO POOL","url":"https://www.xingshuwen.com/games/pool/","description":"在线 3D 台球小游戏：自研物理引擎还原摩擦、旋转与碰撞，3D 立体球台与 10 支 3D 球杆；支持人机对战、同屏双人、联网双人（聊天与表情）、12 关闯关与球杆商店，支持中/英/日/韩/西 6 种语言，免下载、免注册，电脑与手机浏览器均可游玩。","genre":["Sports","Casual","Billiards"],"gamePlatform":"Web browser","applicationCategory":"GameApplication","operatingSystem":"Web","isAccessibleForFree":true,"inLanguage":["zh-CN","zh-TW","en","ja","ko","es"],"image":"https://www.xingshuwen.com/games/pool/og-cover-pool.png","keywords":"在线台球,3D台球,网页台球,台球小游戏,免下载台球,八球游戏,双人台球,联机台球,多语言","author":{"@type":"Person","name":"文哥","url":"https://www.xingshuwen.com/"},"publisher":{"@type":"Person","name":"文哥","url":"https://www.xingshuwen.com/"}}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Ccircle%20cx='32'%20cy='32'%20r='30'%20fill='%230d0f0d'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='28.5'%20fill='none'%20stroke='%23c8a45f'%20stroke-width='2'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='13'%20fill='%23f2ede2'/%3E%3Ctext%20x='32'%20y='38'%20text-anchor='middle'%20font-family='Georgia,serif'%20font-size='18'%20font-weight='700'%20fill='%2312100d'%3E8%3C/text%3E%3C/svg%3E">
 <title>在线台球小游戏 · 免下载八球对战（手机可玩）| 一杆入袋 PRO POOL</title>
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="一杆入袋">
+<script>
+/* PWA：仅在 http(s) 站点挂载 manifest（单文件 file:// 打开时不加载本地资源，避免 WebKit 控制台报错） */
+(function () {
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  var link = document.createElement('link');
+  link.rel = 'manifest';
+  link.href = './manifest.webmanifest';
+  document.head.appendChild(link);
+})();
+</script>
 <link rel="stylesheet" href="css/style.css?v=20261206">
 </head>
 <body>
@@ -628,5 +643,16 @@
 <script src="js/game.js"></script>
 <script src="js/net.js"></script>
   <script src="js/main.js?v=20261206"></script>
+<script>
+/* PWA：仅在生产站点注册 Service Worker（本地测试与 file:// 不注册），提供离线缓存与「安装应用」能力 */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  var host = location.hostname;
+  if (!/(^|\.)xingshuwen\.com$/.test(host) && !/(^|\.)github\.io$/.test(host)) return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+})();
+</script>
 </body>
 </html>

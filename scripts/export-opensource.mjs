@@ -12,6 +12,10 @@ if (fs.existsSync(target) && fs.readdirSync(target).length) {
 }
 const files = [
   'index.html', 'README.md', 'README.zh-CN.md', 'LICENSE', '启动游戏.bat', 'privacy.html',
+  'manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+  'desktop/package.json', 'desktop/package-lock.json', 'desktop/main.js', 'desktop/preload.js',
+  'desktop/README.md', 'desktop/scripts/prepare.mjs',
+  'desktop/build/icon.png', 'desktop/build/icon.ico', 'desktop/build/icon.icns',
   'scripts/build-standalone.mjs', 'scripts/export-opensource.mjs',
   'server/package.json', 'server/package-lock.json', 'server/pool-ws.mjs',
   'docs/CREDITS.md', 'docs/DEPLOY.md', 'docs/ghost-ball-preview.png',

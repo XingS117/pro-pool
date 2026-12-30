@@ -16,6 +16,14 @@ Upload `dist/pro-pool.html` as `index.html` to any static host:
 
 The file inlines its CSS and JS. Offline modes also work directly from disk (`file://`). Publish `privacy.html` alongside the game.
 
+### Optional PWA (installable / offline on phones)
+
+To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` and `apple-touch-icon.png` (repository root) next to `index.html`. The page registers the service worker only on `xingshuwen.com` and `*.github.io` hosts — adjust the host check in `index.html` if you self-host elsewhere. Serve `.webmanifest` as `application/manifest+json` and `sw.js` with `Cache-Control: no-cache` (the worker itself is network-first for HTML, cache-first for the app shell).
+
+### Desktop installers
+
+`desktop/` wraps the single-file build in an Electron shell for Windows (NSIS installer + portable), Linux (AppImage + deb) and macOS (dmg/zip, built on macOS). See `desktop/README.md` and `.github/workflows/desktop-build.yml`.
+
 ## Option B — source tree
 
 For an unbundled site, copy only `index.html`, `privacy.html`, `css/` and `js/`

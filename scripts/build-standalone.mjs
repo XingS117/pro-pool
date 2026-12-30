@@ -265,8 +265,10 @@ async function inlineTag(raw, ctx) {
     const href = String(attrs.href).trim();
 
     if (!relTokens.includes('stylesheet')) {
-      /* canonical / alternate 等是元信息，不是需要下载的资源 */
-      const metadataRels = ['canonical', 'alternate', 'author', 'license', 'me', 'prev', 'next'];
+      /* canonical / alternate 等是元信息，不是需要下载的资源；
+         manifest / apple-touch-icon 同理：保留相对链接（站点部署后由 PWA 使用，file:// 下无害） */
+      const metadataRels = ['canonical', 'alternate', 'author', 'license', 'me', 'prev', 'next',
+        'manifest', 'apple-touch-icon', 'apple-touch-icon-precomposed'];
       if (relTokens.some((t) => metadataRels.includes(t))) return raw;
       /* data: 图标等自包含资源直接保留，不产生网络请求 */
       if (/^data:/i.test(href)) return raw;
@@ -496,7 +498,8 @@ function validateOutput(html, ctx) {
     if (tagName === 'link') {
       const href = String(attrs.href || '').trim();
       const relTokens = String(attrs.rel || '').toLowerCase().split(/\s+/).filter(Boolean);
-      const metadataRels = ['canonical', 'alternate', 'author', 'license', 'me', 'prev', 'next'];
+      const metadataRels = ['canonical', 'alternate', 'author', 'license', 'me', 'prev', 'next',
+        'manifest', 'apple-touch-icon', 'apple-touch-icon-precomposed'];
       const isMetadataLink = relTokens.some((t) => metadataRels.includes(t));
       const selfContained = /^data:/i.test(href) || href.startsWith('#');
       if (!selfContained && !isMetadataLink) {

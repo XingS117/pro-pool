@@ -1,0 +1,19 @@
+{
+  "name": "一杆入袋 · PRO POOL",
+  "short_name": "一杆入袋",
+  "description": "真实物理 3D 八球台球：人机对战、同屏双人、联网双人（聊天与表情）、12 关闯关、10 支 3D 球杆，支持 6 种语言。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070a08",
+  "theme_color": "#070a08",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
