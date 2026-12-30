@@ -19,7 +19,7 @@ jobs:
             script: dist:win
             artifacts: |
               desktop/release/*.exe
-          - os: macos-latest
+          - os: macos-15-intel
             script: dist:mac
             artifacts: |
               desktop/release/*.dmg

@@ -16,6 +16,7 @@ const files = [
   'desktop/package.json', 'desktop/package-lock.json', 'desktop/main.js', 'desktop/preload.js',
   'desktop/README.md', 'desktop/scripts/prepare.mjs',
   'desktop/build/icon.png', 'desktop/build/icon.ico', 'desktop/build/icon.icns',
+  '.github/workflows/desktop-build.yml', '.github/workflows/pages.yml',
   'scripts/build-standalone.mjs', 'scripts/export-opensource.mjs',
   'server/package.json', 'server/package-lock.json', 'server/pool-ws.mjs',
   'docs/CREDITS.md', 'docs/DEPLOY.md', 'docs/ghost-ball-preview.png',
