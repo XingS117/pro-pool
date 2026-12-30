@@ -8,7 +8,6 @@ errors = []
 
 def boot(ctx, server, replace=False):
     p = ctx.new_page()
-    p.set_default_timeout(12000)
     p.on('pageerror', lambda e: errors.append(str(e)))
     p.on('console', lambda m: errors.append(m.text) if m.type=='error' and m.text.startswith(('[listener]', 'update error', 'render error')) else None)
     p.add_init_script(f"window.__POOL_WS_URL__='ws://127.0.0.1:{server.port}'")
@@ -17,6 +16,7 @@ def boot(ctx, server, replace=False):
         p.wait_for_url(server.url)
     else:
         p.goto(server.url)
+    p.set_default_timeout(12000)
     p.wait_for_function('() => !!window.__PROPOOL__')
     p.evaluate('''() => {
       window.G=__PROPOOL__.game; window.msgs=[]; window.turns=0; window.results=0;

@@ -4,6 +4,9 @@
 (function () {
   'use strict';
   var Pool = (window.Pool = window.Pool || {});
+  function tr(key, params, fallback) {
+    return (Pool.I18n && Pool.I18n.t) ? Pool.I18n.t(key, params, fallback) : (fallback || key);
+  }
   var listeners = {};
   var ws = null, roomCode = '', seat = -1, seatCode = '';
   var connected = false, manualClose = false, autoRetry = null;
@@ -109,7 +112,7 @@
           }, 800);
         }
       };
-      ws.onerror = function (e) { if (socket !== ws) return; emit('error', { code: 'WS_ERROR', message: '连接失败' }); reject(e); };
+      ws.onerror = function (e) { if (socket !== ws) return; emit('error', { code: 'WS_ERROR', message: tr('net.connFail', null, '连接失败') }); reject(e); };
       ws.onmessage = function (ev) {
         if (socket !== ws) return;
         var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -141,7 +144,7 @@
     return connect().then(function () {
       payload.protocol = 2;
       var response = wait(reply, 6000);
-      if (!send(payload)) emit('error', { code: 'WS_ERROR', type: 'error', message: '连接已中断' });
+      if (!send(payload)) emit('error', { code: 'WS_ERROR', type: 'error', message: tr('net.connLost', null, '连接已中断') });
       return response;
     });
   }
@@ -162,7 +165,7 @@
     rematch: function () { return send({ type: 'rematch' }); },
     rematchCancel: function () { return send({ type: 'rematch_cancel' }); },
     sendChat: function (text) { return send({ type: 'chat', text: String(text || '') }); },
-    sendReport: function (reason) { return send({ type: 'report', reason: String(reason || '不当内容') }); },
+    sendReport: function (reason) { return send({ type: 'report', reason: String(reason || tr('net.reportDefault', null, '不当内容')) }); },
     sendEmote: function (id) { return send({ type: 'emote', id: String(id || '') }); },
     leave: function () {
       var curWs = ws, sc = seatCode;

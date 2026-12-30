@@ -24,7 +24,7 @@ tests or internal deployment files. The offline modes need no backend or databas
 
 ## Requirements & notes
 
-- A modern browser (Chrome / Edge / Firefox / Safari). Canvas 2D + WebAudio only.
+- A modern browser (Chrome / Edge / Firefox / Safari). Canvas 2D + WebAudio; WebGL2 is used for the optional 3D renderer and falls back to classic 2D when unavailable or slow.
 - Fullscreen uses the standard Fullscreen API; grant it if embedding in an iframe
   (`allow="fullscreen"`).
 - Progress (coins/stars/owned cues) is stored in `localStorage` under a single key;

@@ -26,6 +26,12 @@ def start_mobile_pvp(page, has_touch=True):
     if not has_touch and w>h:
         page.mouse.move(w/2,h/2)
         page.mouse.wheel(0,h/2)
+        page.wait_for_function("""() => {
+          const m=document.querySelector('.menu-inner');
+          if(!m || m.scrollHeight<=m.clientHeight) return true;
+          const prev=window.__scrollLast; window.__scrollLast=m.scrollTop;
+          return m.scrollTop>0 && prev===m.scrollTop;
+        }""", polling=80)
     activate(page,'[data-action="pvp"]',has_touch)
     page.wait_for_function("""()=>{const G=window.__PROPOOL__.game;
       return G.mode==='pvp' && G.phase==='aim' && !G.paused && !G.shots &&
@@ -332,7 +338,9 @@ with sync_playwright() as p:
     _bx=pp.evaluate("() => {const r=document.getElementById('angle-strip').getBoundingClientRect();return {x:r.x+r.width*0.5,y:r.y+r.height*0.5};}")
     session=ctx3.new_cdp_session(pp)
     touch(session,'touchStart',_bx['x'],_bx['y'])
+    pp.wait_for_timeout(30)
     touch(session,'touchMove',_bx['x']+60,_bx['y'])
+    pp.wait_for_timeout(30)
     touch(session,'touchEnd'); session.detach()
     pp.wait_for_timeout(250)
     _a1=pp.evaluate("window.__PROPOOL__.game.aimAngle")

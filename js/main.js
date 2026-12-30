@@ -43,6 +43,147 @@
   var chatLastSendAt = 0;
   var chatLastThrowAt = 0;
   var lastTurnPlayer = null;
+  var langReturnScreen = 'menu';
+
+  function tr(key, params, fallback) {
+    return (Pool.I18n && Pool.I18n.t) ? Pool.I18n.t(key, params, fallback) : (fallback || key);
+  }
+  function trReason(raw) {
+    return (Pool.I18n && Pool.I18n.reason) ? Pool.I18n.reason(raw) : (raw || '');
+  }
+  function trServerError(code, fallback) {
+    return (Pool.I18n && Pool.I18n.serverError) ? Pool.I18n.serverError(code, fallback) : (fallback || '');
+  }
+  function trCue(cue) {
+    if (!cue) return null;
+    if (Pool.I18n && Pool.I18n.cue) return Pool.I18n.cue(cue);
+    return { name: cue.name, role: cue.role || '均衡型', desc: cue.desc || '', en: cue.en || '', tier: '', shapeName: '' };
+  }
+  function trEmote(em) {
+    if (!em) return null;
+    if (Pool.I18n && Pool.I18n.emote) return Pool.I18n.emote(em);
+    return { name: em.name, caption: em.caption, desc: em.desc, tier: em.tier || '', en: em.en || '' };
+  }
+  function trLevel(lv) {
+    if (!lv) return null;
+    if (Pool.I18n && Pool.I18n.level) return Pool.I18n.level(lv);
+    return {
+      name: lv.name,
+      subtitle: lv.subtitle || '',
+      tip: lv.tip || '',
+      goalLabel: (lv.goal && lv.goal.label) || '',
+      rulesSummary: (lv.rules && lv.rules.summary) || '',
+      rulesNote: (lv.rules && lv.rules.note) || ''
+    };
+  }
+  function isCJKLang() {
+    return (Pool.I18n && Pool.I18n.isCJK) ? Pool.I18n.isCJK() : true;
+  }
+  function syncSpinPresetTexts() {
+    var btns = document.querySelectorAll('#spin-presets [data-spin-x]');
+    for (var i = 0; i < btns.length; i++) {
+      var px = parseFloat(btns[i].getAttribute('data-spin-x')) || 0;
+      var py = parseFloat(btns[i].getAttribute('data-spin-y')) || 0;
+      var pt = (Pool.I18n && Pool.I18n.spinPoint) ? Pool.I18n.spinPoint(px, py) : spinPointAt(px, py);
+      if (pt) {
+        btns[i].textContent = pt.name;
+        btns[i].setAttribute('title', pt.desc);
+      }
+    }
+  }
+  function renderLangOptions() {
+    var grid = $('lang-grid');
+    if (!grid || !Pool.I18n || !Pool.I18n.LANGUAGES) return;
+    var active = Pool.I18n.getLang();
+    var list = Pool.I18n.LANGUAGES;
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var isSel = item.code === active;
+      html += '<button type="button" class="lang-option' + (isSel ? ' is-active' : '') + '" data-lang-code="' + item.code + '">' +
+        '<span class="lang-option-top"><strong>' + item.name + '</strong><span class="lang-option-badge">' + item.short + '</span></span>' +
+        '<span class="lang-option-sub">' + item.sub + '</span>' +
+        '</button>';
+    }
+    grid.innerHTML = html;
+  }
+  function syncLangButtons() {
+    if (!Pool.I18n) return;
+    var meta = Pool.I18n.getLangMeta();
+    var mTxt = $('lang-pill-menu-text');
+    if (mTxt && meta) mTxt.textContent = meta.name;
+    var pTxt = $('lang-pill-pause-text');
+    if (pTxt && meta) pTxt.textContent = meta.short;
+  }
+  function syncDynamicLanguageUI() {
+    if (Pool.I18n && Pool.I18n.applyDOM) Pool.I18n.applyDOM();
+    syncLangButtons();
+    renderLangOptions();
+    syncSpinPresetTexts();
+    syncFullscreenButton();
+    applyRender3DUI();
+    syncChatMuteUI();
+    renderChatEmotes();
+    renderChatHistory();
+    var spinHintEl = $('spin-hint');
+    if (spinHintEl) {
+      spinHintEl.textContent = tr(isTouchDevice ? 'spin.hintTouch' : 'spin.hintDesk', null, spinHintEl.textContent);
+    }
+    if (game) {
+      if (game.cue) syncCueStyle(game.cue);
+      setSpinUI(game.spinX || 0, game.spinY || 0);
+      if (game.phase === 'menu') refreshMenu();
+      else {
+        if (game.mode === 'ai' && game.players && game.players[1]) {
+          game.players[0].name = tr('common.you', null, '你');
+          game.players[0].short = tr('common.you', null, '你');
+          var tierName = tr('diff.' + (game.difficulty || 'normal') + '.name', null, '');
+          game.players[1].name = tr('common.aiName', { tier: tierName }, game.players[1].name);
+          game.players[1].short = tr('common.aiShort', null, 'AI');
+        } else if (game.mode === 'pvp' && game.players && game.players.length >= 2) {
+          game.players[0].name = tr('common.p1', null, '玩家 1');
+          game.players[0].short = tr('common.p1Short', null, 'P1');
+          game.players[1].name = tr('common.p2', null, '玩家 2');
+          game.players[1].short = tr('common.p2Short', null, 'P2');
+        } else if (game.mode === 'online' && game.players && game.players.length >= 2) {
+          game.players[0].name = tr('common.you', null, '你');
+          game.players[0].short = tr('common.you', null, '你');
+          game.players[1].name = tr('common.opp', null, '对手');
+          game.players[1].short = tr('common.opp', null, '对手');
+        } else if (game.mode === 'level' && game.players && game.players[0]) {
+          game.players[0].name = tr('common.you', null, '你');
+          game.players[0].short = tr('common.you', null, '你');
+        }
+        refreshHud();
+        updateHint(game.getState());
+        updateLiveUI();
+        if (renderer && renderer.draw) {
+          try { renderer.draw(game.getRenderState()); } catch (e) {}
+        }
+      }
+      if (currentScreen('levels')) refreshLevels();
+      if (currentScreen('shop')) refreshShop();
+      if (currentScreen('online')) refreshOnlineUI();
+      if (currentScreen('result')) {
+        if (game.matchResult) renderMatchResultModal(game.matchResult);
+        else if (game.levelResult) renderLevelResultModal(game.levelResult);
+      }
+    }
+    updatePauseCountdownUI();
+  }
+  function applyLanguage(code, silent) {
+    if (!Pool.I18n) return;
+    var next = Pool.I18n.setLang(code);
+    if (!silent) {
+      withSave(function () {
+        if (!save.settings) save.settings = {};
+        save.settings.lang = next;
+        persistSave(save);
+      });
+    }
+    syncDynamicLanguageUI();
+    if (!silent) showToast({ text: tr('lang.switched'), type: 'good' });
+  }
 
   /* ---------------------------------- 存档 ---------------------------------- */
   function defaultSave() {
@@ -50,7 +191,7 @@
       version: 1, coins: 0, stars: {}, cleared: {},
       ownedCues: ['oak'], equipped: 'oak',
       unlockedEmotes: ['like', 'sad'],
-      settings: { guide: true, sound: true, chatMuted: false },
+      settings: { guide: true, sound: true, chatMuted: false, render3d: true, tilt3d: 0, camMotion3d: true, lang: null },
       record: { wins: 0, losses: 0, matches: 0 },
       createdAt: Date.now()
     };
@@ -81,6 +222,10 @@
             base.settings.guide = parsed.settings.guide !== false;
             base.settings.sound = parsed.settings.sound !== false;
             base.settings.chatMuted = parsed.settings.chatMuted === true;
+            base.settings.render3d = parsed.settings.render3d !== false;
+            base.settings.tilt3d = parsed.settings.tilt3d ? 10 : 0;
+            base.settings.camMotion3d = parsed.settings.camMotion3d !== false;
+            base.settings.lang = (Pool.I18n && Pool.I18n.normalize) ? Pool.I18n.normalize(parsed.settings.lang) : (parsed.settings.lang || null);
           }
           if (parsed.record) {
             base.record.wins = parsed.record.wins || 0;
@@ -120,7 +265,7 @@
   }
   function persistSave(s) {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); }
-    catch (e) { showToast({ text: '无法保存进度，请检查浏览器存储空间或隐私设置', type: 'foul' }); }
+    catch (e) { showToast({ text: tr('toast.saveError', null, '无法保存进度，请检查浏览器存储空间或隐私设置'), type: 'foul' }); }
   }
   function findCue(id) {
     for (var i = 0; i < C.cues.length; i++) if (C.cues[i].id === id) return C.cues[i];
@@ -137,22 +282,94 @@
     if (initialized) return;
     initialized = true;
     save = loadSave();
+    if (Pool.I18n) {
+      Pool.I18n.init(save.settings && save.settings.lang);
+      if (Pool.I18n.applyDOM) Pool.I18n.applyDOM();
+      syncLangButtons();
+      renderLangOptions();
+      syncSpinPresetTexts();
+    }
     audio = new Pool.Audio();
     audio.enabled = save.settings.sound !== false;
     isTouchDevice = detectTouchDevice();
-    if (isTouchDevice) $('spin-hint').textContent = '关闭面板后拖动球桌瞄准 · 按住蓄力，松手出杆';
+    var spinHint = $('spin-hint');
+    if (spinHint) spinHint.textContent = tr(isTouchDevice ? 'spin.hintTouch' : 'spin.hintDesk', null, spinHint.textContent);
     document.body.classList.toggle('touch-device', isTouchDevice);
 
     var canvas = $('game-canvas');
+    var glCanvas = $('gl-canvas');
     try {
       if (!Pool.Renderer) throw new Error('Renderer missing');
       renderer = new Pool.Renderer(canvas);
+      var urlRender = '';
+      try {
+        var qs = String(window.location && window.location.search || '');
+        if (/[?&]render=2d(?:&|$)/.test(qs)) urlRender = '2d';
+        else if (/[?&]render=3d(?:&|$)/.test(qs)) urlRender = '3d';
+      } catch (qe) {}
+      var want3d = urlRender === '2d' ? false : (urlRender === '3d' ? true : (save.settings.render3d !== false));
+      renderer._onAfterResize = function () {
+        syncBodyState();
+        applyRendererInsets();
+      };
+      renderer.on3dPerfAdjust = function () {
+        applyRender3DUI();
+        showToast({ text: tr('toast.perfLite', null, '检测到帧率偏低，已自动切换 3D 流畅画质'), type: 'info' });
+      };
+      renderer.on3dAutoFallback = function (reason) {
+        if (reason === 'low_fps' && save && save.settings) {
+          withSave(function () {
+            save.settings.render3d = false;
+            persistSave(save);
+          });
+        }
+        if (renderer && renderer.resize) renderer.resize(true);
+        applyRendererInsets();
+        applyRender3DUI();
+        var msg = reason === 'context_lost'
+          ? tr('toast.perfContextLost', null, 'WebGL 图形上下文中断，已自动切回经典 2D')
+          : tr('toast.perfLowFps', null, '当前设备 3D 性能吃紧，已自动切回经典 2D 以保证流畅');
+        showToast({ text: msg, type: 'info' });
+      };
+      renderer.on3dContextRestored = function () {
+        var r3d = renderer && renderer._external3d;
+        if (r3d && save && save.settings && save.settings.render3d !== false) {
+          r3d.setActive(true);
+          r3d.setTilt((save.settings && save.settings.tilt3d) || 0, true);
+          r3d.setCamMotion(save.settings.camMotion3d !== false);
+        }
+        if (renderer && renderer.resize) renderer.resize(true);
+        applyRendererInsets();
+        applyRender3DUI();
+      };
+      if (want3d && Pool.Renderer3D && glCanvas && !renderer.compat) {
+        var boot3d = function () {
+          if (!renderer || renderer._external3d || renderer.compat) return;
+          if (save.settings && save.settings.render3d === false) return;
+          var r3d = createRenderer3DInstance(glCanvas);
+          if (r3d && !r3d.failed) {
+            r3d.setTilt((save.settings && save.settings.tilt3d) || 0, true);
+            r3d.setCamMotion(save.settings.camMotion3d !== false);
+            r3d.setActive(true);
+            if (/[?&]perfWatch=1(?:&|$)/.test(String(window.location && window.location.search || ''))) {
+              r3d.enablePerfWatch(true);
+            }
+            if (renderer.resize) renderer.resize(true);
+            applyRendererInsets();
+            applyRender3DUI();
+          } else {
+            applyRender3DUI();
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(boot3d);
+        else setTimeout(boot3d, 0);
+      }
+      if (renderer.resize) renderer.resize(true);
       applyRendererInsets();
-      if (renderer.resize) renderer.resize();
     } catch (e) {
       console.error('Renderer init failed', e);
       renderer = null;
-      showBootError('画面初始化失败\n' + e.message + '\n请刷新页面，或换用 Chrome / Edge / 华为浏览器。');
+      showBootError(tr('boot.renderFail', { msg: e.message }, '画面初始化失败\n' + e.message + '\n请刷新页面，或换用 Chrome / Edge / 华为浏览器。'));
       return;
     }
 
@@ -176,12 +393,13 @@
       });
     } catch (e) {
       console.error('Game init failed', e);
-      showBootError('游戏初始化失败\n' + e.message + '\n请刷新页面重试。');
+      showBootError(tr('boot.gameFail', { msg: e.message }, '游戏初始化失败\n' + e.message + '\n请刷新页面重试。'));
       return;
     }
 
     bindGameEvents();
     bindUI();
+    if (Pool.I18n) syncDynamicLanguageUI();
     window.addEventListener('storage', function (e) {
       if (e.key !== SAVE_KEY || !e.newValue) return;
       syncSave();
@@ -190,13 +408,23 @@
       else refreshHud();
     });
     // 调试/自动化钩子（不影响正常游玩）
-    window.__PROPOOL__ = { game: game, renderer: renderer, audio: audio, save: save };
+    window.__PROPOOL__ = {
+      game: game,
+      renderer: renderer,
+      audio: audio,
+      save: save,
+      getPerf: function () {
+        return (renderer && renderer._external3d && renderer._external3d.getPerfStats)
+          ? renderer._external3d.getPerfStats() : null;
+      }
+    };
     var heroBg = $('menu-hero-bg');
     if (heroBg && Pool.ASSETS && Pool.ASSETS.heroBg) {
       heroBg.style.backgroundImage = 'url("' + Pool.ASSETS.heroBg + '")';
     }
     refreshMenu();
     applySoundUI();
+    applyRender3DUI();
     syncCueStyle(game.cue);
     syncBodyState();
     showScreen('menu');
@@ -218,6 +446,8 @@
       }, 180);
     });
     document.addEventListener('visibilitychange', function () {
+      var r3d = renderer && renderer._external3d;
+      if (r3d) r3d._lastActiveTs = 0;
       if (document.hidden && game && game.phase !== 'menu' && game.phase !== 'over' && !game.paused && !game._onlinePaused) {
         openPause();
       }
@@ -336,7 +566,7 @@
     if (portrait && !portraitHintShown) {
       portraitHintShown = true;
       var ph = $('hint-text');
-      if (ph) ph.textContent = '竖向球台 · 右侧力度条下拉蓄力 · 松手出杆';
+      if (ph) ph.textContent = tr('hint.portrait', null, '竖向球台 · 右侧力度条下拉蓄力 · 松手出杆');
     }
     if (orientationPaused) {
       orientationPaused = false;
@@ -410,8 +640,11 @@
       }
       var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
       var m = (renderer.FRAME || 0) * renderer.scale;
-      root.setProperty('--table-l', (minX - m).toFixed(1) + 'px');
-      root.setProperty('--table-w', (maxX - minX + 2 * m).toFixed(1) + 'px');
+      var tableL = minX - m;
+      var tableW = maxX - minX + 2 * m;
+      root.setProperty('--table-l', tableL.toFixed(1) + 'px');
+      root.setProperty('--table-w', tableW.toFixed(1) + 'px');
+      root.setProperty('--table-cx', (tableL + tableW * 0.5).toFixed(1) + 'px');
       var band = $('hud-side-right');
       if (band) {
         var br = band.getBoundingClientRect();
@@ -441,10 +674,10 @@
     try {
       document.documentElement.style.setProperty('--band-shift', shift + 'px');
     } catch (e) { /* ignore */ }
-    // 台呢外框要在 setInsets 之后才准；控件带位置又依赖 --band-shift，
-    // 所以放到下一帧统一量一次。
+    // 立即同步首帧 --table-l / --table-w / --table-cx，避免首条开球提示偏移；
+    // 下一帧再复测一次（等待控件带依赖 --band-shift 排版落地）。
+    syncTableBox();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncTableBox);
-    else syncTableBox();
   }
 
   function observeHudInsets() {
@@ -478,7 +711,7 @@ command('online', function () {
   if (!finder) { openOnlineScreen(); return; }
   finder().then(function (sess) {
     if (!sess || !sess.code || !sess.seatCode) { openOnlineScreen(); return; }
-    showToast({ text: '检测到未结束的对局，正在重连房间 ' + sess.code + '…', type: 'info' });
+    showToast({ text: tr('online.reconnectingToast', { code: sess.code }, '检测到未结束的对局，正在重连房间 ' + sess.code + '…'), type: 'info' });
     Pool.Net.rejoin(sess.code, sess.seatCode).then(function (res) {
       if (res && res.type === 'room_joined') {
         online.mySeat = typeof res.seat === 'number' ? res.seat : (typeof sess.seat === 'number' ? sess.seat : -1);
@@ -486,10 +719,12 @@ command('online', function () {
         return;
       }
       if (Pool.Net.clearSavedSession) Pool.Net.clearSavedSession(sess.seatCode);
-      openOnlineScreen(res && res.code === 'NO_ROOM' ? '原对局已结束，可创建或加入新房间' : '原房间已失效，可创建或加入新房间');
+      openOnlineScreen(res && res.code === 'NO_ROOM'
+        ? tr('online.rejoinEnded', null, '原对局已结束，可创建或加入新房间')
+        : tr('online.rejoinExpired', null, '原房间已失效，可创建或加入新房间'));
     }).catch(function () {
       if (Pool.Net.clearSavedSession) Pool.Net.clearSavedSession(sess.seatCode);
-      openOnlineScreen('重连失败，可创建或加入新房间');
+      openOnlineScreen(tr('online.rejoinFailed', null, '重连失败，可创建或加入新房间'));
     });
   });
 });
@@ -556,15 +791,34 @@ command('online', function () {
   function bindGameEvents() {
     game.on('hud', function () { refreshHud(); });
     game.on('toast', function (t) {
-      if (game && game.mode === 'online' && online.active && t && typeof t.text === 'string') {
-        var txt = t.text;
+      if (game && game.mode === 'online' && online.active && t) {
         var hasTarget = (typeof t.targetSeat === 'number');
-        var freeWho = ((hasTarget ? t.targetSeat : (1 - game.activePlayer)) === online.mySeat) ? '你' : '对手';
-        var turnWho = ((hasTarget ? t.targetSeat : game.activePlayer) === online.mySeat) ? '你' : '对手';
-        if (txt.indexOf('轮到 ') >= 0) txt = txt.replace(/轮到 (?:你|对手)/, '轮到 ' + turnWho);
-        if (txt.indexOf('自由球') >= 0) txt = txt.replace(/(?:你|对手)自由球/, freeWho + '自由球');
-        showToast({ text: txt, type: t.type });
-        return;
+        if (t.toastKey === 'game.foulBreakToast' || t.toastKey === 'game.foulNormalToast') {
+          var freeSeat = hasTarget ? t.targetSeat : (1 - game.activePlayer);
+          var freeWho = tr(freeSeat === online.mySeat ? 'common.you' : 'common.opp', null, freeSeat === online.mySeat ? '你' : '对手');
+          var reasonText = t.reasonKey ? tr(t.reasonKey, t.reasonParams) : '';
+          var fTxt = t.toastKey === 'game.foulBreakToast'
+            ? tr('game.foulBreakToast', { reason: reasonText, who: freeWho, suffix: t.oppIsAI ? tr('game.foulBreakSuffixAI') : tr('game.foulBreakSuffixHuman') })
+            : tr('game.foulNormalToast', { reason: reasonText, who: freeWho });
+          showToast({ text: fTxt, type: t.type });
+          return;
+        }
+        if (t.toastKey === 'game.turnSwitchToast') {
+          var turnSeat = hasTarget ? t.targetSeat : game.activePlayer;
+          var turnWho = tr(turnSeat === online.mySeat ? 'common.you' : 'common.opp', null, turnSeat === online.mySeat ? '你' : '对手');
+          var missTxt = tr(t.missKey || 'game.missNone');
+          showToast({ text: tr('game.turnSwitchToast', { miss: missTxt, who: turnWho }), type: t.type });
+          return;
+        }
+        if (typeof t.text === 'string' && (!Pool.I18n || Pool.I18n.getLang() === 'zh-CN')) {
+          var txt = t.text;
+          var fw = ((hasTarget ? t.targetSeat : (1 - game.activePlayer)) === online.mySeat) ? '你' : '对手';
+          var tw = ((hasTarget ? t.targetSeat : game.activePlayer) === online.mySeat) ? '你' : '对手';
+          if (txt.indexOf('轮到 ') >= 0) txt = txt.replace(/轮到 (?:你|对手)/, '轮到 ' + tw);
+          if (txt.indexOf('自由球') >= 0) txt = txt.replace(/(?:你|对手)自由球/, fw + '自由球');
+          showToast({ text: txt, type: t.type });
+          return;
+        }
       }
       showToast(t);
     });
@@ -580,7 +834,7 @@ command('online', function () {
     game.on('ballinhand', function () {
       updateHint(game.getState());
       if (game.isHumanTurn()) {
-        showToast({ text: '自由球 · 按住球桌拖动母球摆放，松手放下', type: 'info' });
+        showToast({ text: tr('toast.ballInHand', null, '自由球 · 按住球桌拖动母球摆放，松手放下'), type: 'info' });
       }
     });
     game.on('ai', function (d) { updateHint(game.getState()); });
@@ -670,14 +924,14 @@ command('online', function () {
     command('rematch', function () {
       if (game && game.mode === 'online') {
         if (!online.active || online.roomClosed || !Pool.Net) {
-          showOpponentLeftConfirm('对方已退出房间，无法继续再来一局。');
+          showOpponentLeftConfirm(tr('online.oppLeftMsg', null, '对方已离开当前房间，无法继续再来一局。'));
           return;
         }
         online.rematchRequested = true;
         Pool.Net.rematch();
-        showToast({ text: '已请求再来一局 · 等待对方同意开始', type: 'info' });
+        showToast({ text: tr('online.rematchSentToast', null, '已请求再来一局 · 等待对方同意开始'), type: 'info' });
         var box = $('result-actions');
-        if (box) box.innerHTML = '<div class="rematch-wait">等待对方同意开始…</div>' + resultButton('返回主菜单', 'menu', false);
+        if (box) box.innerHTML = '<div class="rematch-wait">' + tr('online.rematchWaitingShort', null, '等待对方同意开始…') + '</div>' + resultButton(tr('online.backMenu', null, '返回主菜单'), 'menu', false);
         return;
       }
       startMatch(game.mode === 'level' ? 'ai' : game.mode, game.difficulty);
@@ -687,13 +941,19 @@ command('online', function () {
     command('resume', function () { resumeGame(); });
     command('fullscreen', toggleFullscreen);
     command('back', function () { showMenu(); });
+    command('open-lang', function () {
+      langReturnScreen = currentScreen('pause') ? 'pause' : 'menu';
+      renderLangOptions();
+      showScreen('lang', true);
+    });
+    command('close-lang', function () { closeScreen('lang'); });
   }
 
   function bindUI() {
     registerCommands();
     // 手机端手指按压与划过按钮实时交互动效
     var _activeTouchBtn = null;
-    var TOUCH_BTN_SEL = '.menu-btn, .menu-sub-actions button, .btn-primary, .btn-ghost, .back-btn, .online-back, .icon-btn, .difficulty-card, .level-card:not(.locked), .angle-step, #btn-touch-shoot, .spin-presets button, .online-primary, .showcase-edit, #online-join-btn, .pause-resume-btn';
+    var TOUCH_BTN_SEL = '.menu-btn, .menu-sub-actions button, .btn-primary, .btn-ghost, .back-btn, .online-back, .icon-btn, .difficulty-card, .level-card:not(.locked), .angle-step, #btn-touch-shoot, .spin-presets button, .online-primary, .showcase-edit, #online-join-btn, .pause-resume-btn, .lang-pill, .lang-option';
     function setTouchHover(el) {
       if (_activeTouchBtn === el) return;
       if (_activeTouchBtn) _activeTouchBtn.classList.remove('is-touch-active');
@@ -728,6 +988,20 @@ command('online', function () {
       if (actionEl) {
         e.preventDefault();
         handleAction(actionEl.getAttribute('data-action'), actionEl);
+        return;
+      }
+      var langOpt = e.target.closest('[data-lang-code]');
+      if (langOpt) {
+        e.preventDefault();
+        var langCode = langOpt.getAttribute('data-lang-code');
+        applyLanguage(langCode, false);
+        closeScreen('lang');
+        if (audio) audio.ui();
+        return;
+      }
+      if (e.target && e.target.id === 'screen-lang') {
+        closeScreen('lang');
+        if (audio) audio.ui();
         return;
       }
       var diff = e.target.closest('.difficulty-card');
@@ -883,7 +1157,7 @@ command('online', function () {
     if (!game) return;
     var deg = normalizeAngleDeg(game.aimAngle);
     // 角度尺保持中性中心，不把上一杆的世界角度误显示成刻度偏移。
-    if (el) { el.textContent = ''; el.setAttribute('aria-label', '当前瞄准角度'); }
+    if (el) { el.textContent = ''; el.setAttribute('aria-label', tr('hud.angleReadoutAria', null, '当前瞄准角度')); }
     // 游标固定中线；拖拽仍然改变 aimAngle，视觉刻度不跟着世界角度漂移。
     var strip = $('angle-strip');
     if (strip) {
@@ -936,6 +1210,7 @@ command('online', function () {
   }
   function spinDescription(x, y) {
     var hit = spinPointAt(x, y);
+    if (Pool.I18n && Pool.I18n.spinDesc) return Pool.I18n.spinDesc(x, y);
     if (hit) return hit.desc;
     // 拖拽到非预设点时按区间给通用说明
     var side = x > 0.25 ? '右塞' : x < -0.25 ? '左塞' : '';
@@ -1167,7 +1442,7 @@ function bindPowerTrack() {
     var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
     btn.classList.toggle('is-on', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn.title = on ? '退出全屏 (F)' : '全屏 (F)';
+    btn.title = on ? tr('hud.fsExitTitle', null, '退出全屏 (F)') : tr('hud.fsTitle', null, '全屏 (F)');
     document.body.classList.toggle('is-fullscreen', on);
   }
 
@@ -1182,7 +1457,7 @@ function bindPowerTrack() {
     applyRendererInsets();
     if (renderer && renderer.resize) renderer.resize();
     refreshHud();
-    showToast({ text: '已竖屏进入；横屏视野更好，建议横屏', type: 'info' });
+    showToast({ text: tr('toast.portraitEntered', null, '已竖屏进入；横屏视野更好，建议横屏'), type: 'info' });
   }
 
   function attemptLandscape() {
@@ -1428,6 +1703,7 @@ function bindPowerTrack() {
     if (key === 'Escape') {
       e.preventDefault();
       if (chatOpen) { closeChatPanel(); return; }
+      if (currentScreen('lang')) { closeScreen('lang'); return; }
       if (currentScreen('shop-confirm')) { closeShopConfirm(); return; }
       if (currentScreen('result')) return;
       if (currentScreen('pause')) { resumeGame(); return; }
@@ -1488,14 +1764,14 @@ function bindPowerTrack() {
     var rk = $('result-kicker'), rt = $('result-title'), rs = $('result-sub'), ra = $('result-actions');
     var rstars = $('result-stars'), rstats = $('result-stats'), rreward = $('result-reward');
     if (rk) rk.textContent = 'ROOM CLOSED';
-    if (rt) rt.textContent = '对方已退出房间';
-    if (rs) rs.textContent = msg || '对方已离开当前房间，无法继续再来一局。';
+    if (rt) rt.textContent = tr('online.oppLeftTitle', null, '对方已退出房间');
+    if (rs) rs.textContent = trReason(msg) || tr('online.oppLeftMsg', null, '对方已离开当前房间，无法继续再来一局。');
     if (rstars) rstars.innerHTML = '';
     if (rstats) { rstats.innerHTML = ''; rstats.classList.add('hidden'); }
     if (rreward) rreward.classList.add('hidden');
-    if (ra) ra.innerHTML = resultButton('确定，返回主菜单', 'menu', true);
+    if (ra) ra.innerHTML = resultButton(tr('online.oppLeftConfirm', null, '确定，返回主菜单'), 'menu', true);
     showScreen('result');
-    showToast({ text: '对方已退出房间', type: 'info' });
+    showToast({ text: tr('online.oppLeftTitle', null, '对方已退出房间'), type: 'info' });
   }
 
   function setOnlineStatus(text, cls) {
@@ -1503,45 +1779,45 @@ function bindPowerTrack() {
     el.textContent = text; el.className = 'online-status' + (cls ? ' ' + cls : '');
   }
   function refreshOnlineUI() {
-    if (!Pool.Net) { setOnlineStatus('网络模块未加载', 'err'); return; }
+    if (!Pool.Net) { setOnlineStatus(tr('online.status.missing', null, '网络模块未加载'), 'err'); return; }
     var st = Pool.Net.state;
     var room = $('online-room');
     if (room && st.roomCode) { room.hidden = false; var rc = $('online-room-code'); if (rc) rc.textContent = st.roomCode; }
     else if (room) room.hidden = true;
-    if (online.active) setOnlineStatus('已连接 · 房间 ' + st.roomCode, 'ok');
-    else setOnlineStatus(st.connected ? '已连接服务器' : '未连接', st.connected ? 'ok' : '');
+    if (online.active) setOnlineStatus(tr('online.status.inRoom', { code: st.roomCode }, '已连接 · 房间 ' + st.roomCode), 'ok');
+    else setOnlineStatus(st.connected ? tr('online.status.connected', null, '已连接服务器') : tr('online.status.disconnected', null, '未连接'), st.connected ? 'ok' : '');
   }
   function initOnline() {
     if (!Pool.Net) return;
     var btn = $('online-create');
     if (btn) btn.addEventListener('click', function () {
-      setOnlineStatus('正在创建房间…');
+      setOnlineStatus(tr('online.status.creating', null, '正在创建房间…'));
       Pool.Net.createRoom().then(function (r) {
-        if (r._timeout) return setOnlineStatus('创建超时，请检查服务器', 'err');
-        if (r.type === 'error') return setOnlineStatus(r.message, 'err');
+        if (r._timeout) return setOnlineStatus(tr('online.status.createTimeout', null, '创建超时，请检查服务器'), 'err');
+        if (r.type === 'error') return setOnlineStatus(trServerError(r.code, r.message), 'err');
         online.active = true; online.roomClosed = false; online.mySeat = r.seat; online.version = 0; online.waiting = true;
         if (window.Pool && Pool.track) Pool.track('room_create');
         refreshOnlineUI(); if (audio) audio.star();
-      }).catch(function () { setOnlineStatus('连接失败，请确认服务器已启动', 'err'); });
+      }).catch(function () { setOnlineStatus(tr('online.status.connectFailServer', null, '连接失败，请确认服务器已启动'), 'err'); });
     });
     function doJoinRoom() {
       var inp = $('online-code'); var code = inp ? inp.value.replace(/[^0-9]/g, '') : '';
-      if (code.length !== 4) return setOnlineStatus('请输入 4 位数字房间号', 'err');
+      if (code.length !== 4) return setOnlineStatus(tr('online.status.badCode', null, '请输入 4 位数字房间号'), 'err');
       if (Pool.Net.state && Pool.Net.state.roomCode === code) {
-        return setOnlineStatus('不能加入自己创建的房间', 'err');
+        return setOnlineStatus(tr('online.status.selfJoin', null, '不能加入自己创建的房间'), 'err');
       }
-      setOnlineStatus('正在加入房间…');
+      setOnlineStatus(tr('online.status.joining', null, '正在加入房间…'));
       Pool.Net.joinRoom(code).then(function (r) {
-        if (r.code === 'NO_ROOM') return setOnlineStatus('房间不存在或已失效', 'err');
-        if (r.code === 'ROOM_FULL') return setOnlineStatus('房间已满', 'err');
-        if (r.code === 'SELF_JOIN') return setOnlineStatus('不能加入自己创建的房间', 'err');
-        if (r._timeout) return setOnlineStatus('加入超时', 'err');
-        if (r.type === 'error') return setOnlineStatus(r.message, 'err');
+        if (r.code === 'NO_ROOM') return setOnlineStatus(tr('online.status.noRoom', null, '房间不存在或已失效'), 'err');
+        if (r.code === 'ROOM_FULL') return setOnlineStatus(tr('online.status.roomFull', null, '房间已满'), 'err');
+        if (r.code === 'SELF_JOIN') return setOnlineStatus(tr('online.status.selfJoin', null, '不能加入自己创建的房间'), 'err');
+        if (r._timeout) return setOnlineStatus(tr('online.status.joinTimeout', null, '加入超时'), 'err');
+        if (r.type === 'error') return setOnlineStatus(trServerError(r.code, r.message), 'err');
         online.active = true; online.roomClosed = false; online.mySeat = r.seat; online.version = 0; online.waiting = true;
         if (window.Pool && Pool.track) Pool.track('room_join');
         if (inp) inp.value = '';   // 用过的房间号立即清空，避免下次残留
         refreshOnlineUI();
-      }).catch(function () { setOnlineStatus('连接失败', 'err'); });
+      }).catch(function () { setOnlineStatus(tr('online.status.connectFail', null, '连接失败'), 'err'); });
     }
     var join = $('online-join-btn');
     if (join) join.addEventListener('click', doJoinRoom);
@@ -1562,12 +1838,12 @@ function bindPowerTrack() {
       if (game.breakEightChoice) {
         game.breakEightChoice = false;
         refreshHud();
-        showToast({ text: '继续击打', type: 'good' });
+        showToast({ text: tr('toast.breakContinue', null, '继续击打'), type: 'good' });
         return;
       }
       game.breakFoulChoice = false;
       refreshHud();
-      showToast({ text: '请在开球线后摆放母球', type: 'info' });
+      showToast({ text: tr('toast.kitchenHint', null, '请在开球线后摆放母球'), type: 'info' });
     });
     var prb = document.getElementById("pause-resume-btn");
     if (prb) prb.addEventListener("click", function () {
@@ -1578,9 +1854,9 @@ function bindPowerTrack() {
     var copy = $('online-copy');
     if (copy) copy.addEventListener('click', function () {
       var code = Pool.Net.state.roomCode; if (!code) return;
-      var fallbackCopy = function () { showToast({ text: '房间号：' + code, type: 'info' }); };
+      var fallbackCopy = function () { showToast({ text: tr('online.copyFallbackToast', { code: code }, '房间号：' + code), type: 'info' }); };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).then(function () { showToast({ text: '房间号已复制：' + code, type: 'good' }); }).catch(fallbackCopy);
+        navigator.clipboard.writeText(code).then(function () { showToast({ text: tr('online.copiedToast', { code: code }, '房间号已复制：' + code), type: 'good' }); }).catch(fallbackCopy);
       } else { fallbackCopy(); }
     });
     function syncTurnClock(elapsedMs) {
@@ -1596,7 +1872,7 @@ function bindPowerTrack() {
       if (m.resumed) return;
       if (!m.matchId) {
         showMenu();
-        showToast({ text: '联机服务版本不匹配，请稍后再试', type: 'foul' });
+        showToast({ text: tr('online.versionMismatch', null, '联机服务版本不匹配，请稍后再试'), type: 'foul' });
         return;
       }
       online.mySeat = Pool.Net.state.seat;
@@ -1621,7 +1897,12 @@ function bindPowerTrack() {
         lastTurnPlayer = m.firstPlayer;
         syncTurnClock(m.elapsed);
       }
-      showToast({ text: m.rematch ? '再来一局！' : (m.firstPlayer === online.mySeat ? '你先手，开球！' : '对手先手，请等待'), type: 'good' });
+      showToast({
+        text: m.rematch
+          ? tr('online.rematchToast', null, '再来一局！')
+          : (m.firstPlayer === online.mySeat ? tr('online.firstYou', null, '你先手，开球！') : tr('online.firstOpp', null, '对手先手，请等待')),
+        type: 'good'
+      });
       refreshHud();
     });
     Pool.Net.on('shot_accepted', function (m) {
@@ -1646,12 +1927,12 @@ function bindPowerTrack() {
       if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
       game._onlinePaused = true;
       game.cancelCharge();
-      showToast({ text: '连接中断，正在恢复对局…', type: 'info' });
+      showToast({ text: tr('online.connLostRejoin', null, '连接中断，正在恢复对局…'), type: 'info' });
     });
     Pool.Net.on('session_replaced', function () {
       Pool.Net.suspend();
       showMenu();
-      showToast({ text: '这局已在其他页面恢复', type: 'info' });
+      showToast({ text: tr('online.sessionReplaced', null, '这局已在其他页面恢复'), type: 'info' });
     });
     Pool.Net.on('opponent_disconnected', function () {
       if (!online.active) return;
@@ -1668,7 +1949,7 @@ function bindPowerTrack() {
         // 对方离开/超时：判对方弃权，本机胜，走 pvp 积分
         confirmResult({ winner: online.mySeat, reason: m && m.reason === 'timeout' ? '对手重连超时，判负' : '对手退出房间，判负' });
       } else if (game && game.mode === 'online' && game.phase === 'over' && online.rematchRequested) {
-        showOpponentLeftConfirm('对方已退出房间，无法继续再来一局。');
+        showOpponentLeftConfirm(tr('online.oppLeftMsg', null, '对方已离开当前房间，无法继续再来一局。'));
       }
       online.active = false;
     });
@@ -1694,11 +1975,11 @@ function bindPowerTrack() {
       game.breakFoulChoice = game.breakEightChoice = game.kitchenOnly = false;
       game.cancelCharge(); game.resetSpin(); setAimLock(false, true);
       if (prev !== t.seat && audio && audio.turnSwitch) audio.turnSwitch();
-      showToast({ text: '本杆超时 · 自动换手', type: 'foul' });
+      showToast({ text: tr('game.turnTimeout', null, '本杆超时 · 自动换手'), type: 'foul' });
       refreshHud();
     });
     Pool.Net.on('force_resume', function () {
-      if (online.active) showToast({ text: '对方恢复了游戏', type: 'info' });
+      if (online.active) showToast({ text: tr('online.forceResumedToast', null, '对方恢复了游戏'), type: 'info' });
     });
     function applyPause(p) {
       if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
@@ -1730,18 +2011,23 @@ function bindPowerTrack() {
       if (!online.active) return;
       if (!game || game.mode !== "online") return;
       if (p.by === online.mySeat) {
-        showToast({ text: "已请求再来一局 · 等待对方同意开始", type: "info" });
+        showToast({ text: tr('online.rematchSentToast', null, '已请求再来一局 · 等待对方同意开始'), type: "info" });
         var box = $("result-actions");
-        if (box) { box.innerHTML = '<div class="rematch-wait">等待对方同意开始…<br><span id="rematch-countdown">对方未同意，等待 <b>03:00</b> 后自动断开</span></div>' + resultButton("返回主菜单", "menu", false); startRematchCountdown(); }
+        if (box) {
+          box.innerHTML = '<div class="rematch-wait">' +
+            tr('online.rematchWaitingHtml', null, '等待对方同意开始…<br><span id="rematch-countdown">对方未同意，等待 <b>03:00</b> 后自动断开</span>') +
+            '</div>' + resultButton(tr('online.backMenu', null, '返回主菜单'), "menu", false);
+          startRematchCountdown();
+        }
       } else {
-        showToast({ text: "对方想再来一局", type: "info" });
+        showToast({ text: tr('online.rematchOppAsk', null, '对方想再来一局'), type: "info" });
         var box2 = $("result-actions");
-        if (box2) box2.innerHTML = resultButton("同意再来一局", "rematch", true) + resultButton("返回主菜单", "menu", false);
+        if (box2) box2.innerHTML = resultButton(tr('online.rematchAgree', null, '同意再来一局'), "rematch", true) + resultButton(tr('online.backMenu', null, '返回主菜单'), "menu", false);
       }
     });
     Pool.Net.on("rematch_cancelled", function () {
       if (!online.active) return;
-      showToast({ text: "对方取消了再来一局", type: "info" });
+      showToast({ text: tr('online.rematchCancelled', null, '对方取消了再来一局'), type: "info" });
     });
     function currentMatch(m) {
       return online.active && game.mode === 'online' && game.phase !== 'over' && m.matchId === online.matchId;
@@ -1764,10 +2050,10 @@ function bindPowerTrack() {
       if (online.waiting && game.mode !== 'online') {
         online.active = online.waiting = false;
         clearRoomUI();
-        setOnlineStatus(m.reason || '房间已关闭，请重新建房', 'err');
+        setOnlineStatus(trReason(m.reason) || tr('online.roomClosedRecreate', null, '房间已关闭，请重新建房'), 'err');
       } else if (game.phase !== 'over') {
         showMenu();
-        showToast({ text: m.reason || '房间已关闭，本局不计胜负', type: 'info' });
+        showToast({ text: trReason(m.reason) || tr('online.roomClosedNoScore', null, '房间已关闭，本局不计胜负'), type: 'info' });
       } else {
         showOpponentLeftConfirm(m.reason);
         Pool.Net.close();
@@ -1842,19 +2128,20 @@ function bindPowerTrack() {
       if (!currentMatch(m)) return;
       clearReconnectWait(); online.opponentConnected = true;
       syncTurnClock(m.elapsed);
-      showToast({ text: '对手已重连，对局继续', type: 'good' });
+      showToast({ text: tr('online.oppReconnected', null, '对手已重连，对局继续'), type: 'good' });
       refreshHud();
     });
     Pool.Net.on('chat', onRemoteChat);
     Pool.Net.on('error', function (m) {
+      var msg = trServerError(m.code, m.message);
       if (m.code === 'CHAT_TOO_FAST' || m.code === 'EMOTE_TOO_FAST' || m.code === 'EMPTY_CHAT' || m.code === 'BAD_EMOTE') {
-        if (m.message) showToast({ text: m.message, type: 'info' });
+        if (msg) showToast({ text: msg, type: 'info' });
         return;
       }
-      setOnlineStatus((m.code || 'ERR') + ': ' + (m.message || ''), 'err');
+      setOnlineStatus((m.code || 'ERR') + ': ' + (msg || ''), 'err');
       if (m.recovery && online.active) {
         restore(m.recovery);
-        showToast({ text: m.message + ' · 已同步球局', type: 'info' });
+        showToast({ text: msg + tr('online.syncedSuffix', null, ' · 已同步球局'), type: 'info' });
         return;
       }
       if (m.code === 'NO_ROOM' || m.code === 'BAD_SEAT' || m.code === 'VERSION_MISMATCH') {
@@ -1863,7 +2150,7 @@ function bindPowerTrack() {
         clearRoomUI();
         if (game && game.mode === 'online' && game.phase !== 'over') {
           showMenu();
-          showToast({ text: '房间已失效，本局不计胜负', type: 'info' });
+          showToast({ text: tr('online.roomInvalidNoScore', null, '房间已失效，本局不计胜负'), type: 'info' });
         }
       }
     });
@@ -1883,11 +2170,10 @@ function bindPowerTrack() {
   }
   function updatePauseCountdownUI() {
     var el = document.getElementById("pause-countdown"); if (!el) return;
-    var b = el.querySelector("b");
     var s = Math.max(0, online.pauseLeft);
     var mm = String(Math.floor(s / 60)).padStart(2, "0");
     var ss = String(s % 60).padStart(2, "0");
-    if (b) b.textContent = mm + ":" + ss;
+    el.innerHTML = tr('pauseMask.countdownHtml', { time: mm + ":" + ss }, '距自动断开还有 <b>' + mm + ':' + ss + '</b>');
   }
   function startRematchCountdown() {
     if (online.rematchTimer) clearInterval(online.rematchTimer);
@@ -1940,12 +2226,13 @@ function bindPowerTrack() {
     if (!game || game.mode !== "online" || game.phase !== "aim") return;
     if (!online.active || p.matchId !== online.matchId || p.version !== online.version || !p.snapshot) return;
     game.applyState(p.snapshot);
-    showToast({ text: "对手已摆放母球", type: "info" });
+    showToast({ text: tr('online.oppPlacedCue', null, '对手已摆放母球'), type: "info" });
   }
   function showGroupToast(g) {
     var mine = (g.seat === online.mySeat);
-    var gname = g.group === "solid" ? "全色球（1-7）" : "花色球（9-15）";
-    showToast({ text: (mine ? "你" : "对手") + "打" + gname + " · 球组已确定", type: "good" });
+    var gname = tr(g.group === "solid" ? 'hud.groupSolidShort' : 'hud.groupStripeShort', null, g.group === "solid" ? "全色球（1-7）" : "花色球（9-15）");
+    var who = tr(mine ? 'common.you' : 'common.opp', null, mine ? '你' : '对手');
+    showToast({ text: tr('online.groupAssigned', { who: who, group: gname }, who + '打' + gname + ' · 球组已确定'), type: "good" });
   }
   function stamp(p) {
     p.matchId = online.matchId; p.version = online.version;
@@ -2016,8 +2303,32 @@ function bindPowerTrack() {
       case 'quit':
         showMenu();
         break;
+      case 'toggle-render3d':
+        toggleRender3D();
+        break;
+      case 'set-render3d-on':
+        setRender3D(true);
+        break;
+      case 'set-render3d-off':
+        setRender3D(false);
+        break;
+      case 'toggle-tilt3d':
+        toggleTilt3D();
+        break;
+      case 'set-tilt3d-0':
+        setTilt3D(0);
+        break;
+      case 'set-tilt3d-10':
+        setTilt3D(10);
+        break;
+      case 'set-cammotion-on':
+        setCamMotion3D(true);
+        break;
+      case 'set-cammotion-off':
+        setCamMotion3D(false);
+        break;
       case 'rematch':
-        if (game && game.mode === 'online') { showToast({ text: '房间已断开，请返回主菜单重新建房', type: 'foul' }); showMenu(); break; }
+        if (game && game.mode === 'online') { showToast({ text: tr('online.roomDisconnMenu', null, '房间已断开，请返回主菜单重新建房'), type: 'foul' }); showMenu(); break; }
         startMatch(game.mode === 'level' ? 'ai' : game.mode, game.difficulty);
         break;
       case 'next-level':
@@ -2058,25 +2369,29 @@ function bindPowerTrack() {
     var isCue = kind === 'cue';
     var kickerEl = $('shop-confirm-kicker'), titleEl = $('shop-confirm-title');
     if (kickerEl) kickerEl.textContent = isCue ? 'BUY CUE' : 'UNLOCK EMOTE';
-    if (titleEl) titleEl.textContent = isCue ? '确认购买球杆' : '确认购买表情';
+    if (titleEl) titleEl.textContent = tr(isCue ? 'shop.confirmBuyCue' : 'shop.confirmBuyEmote', null, isCue ? '确认购买球杆' : '确认购买表情');
     /* 预览卡片：复用商店球杆插图/属性条与表情视觉，给确认弹窗一个视觉锚点 */
     var previewEl = $('shop-confirm-preview');
     if (previewEl) {
       if (isCue) {
+        var cMeta = trCue(item);
         previewEl.innerHTML =
           '<div class="shop-cue-visual">' + cueArt(item) + '</div>' +
-          '<div class="shop-confirm-name">' + item.name + '</div>' +
-          '<div class="shop-confirm-sub">' + item.en + ' · ' + (item.role || '均衡型') + '</div>' +
+          '<div class="shop-confirm-name">' + cMeta.name + '</div>' +
+          '<div class="shop-confirm-sub">' + cMeta.en + ' · ' + cMeta.role + '</div>' +
           '<div class="shop-stats shop-confirm-stats">' +
-            shopStat('力量', item.power) + shopStat('旋转', item.spin) + shopStat('辅助线', item.aim) +
+            shopStat(tr('menu.statPower', null, '力量'), item.power) +
+            shopStat(tr('menu.statSpin', null, '旋转'), item.spin) +
+            shopStat(tr('menu.statAim', null, '辅助线'), item.aim) +
           '</div>';
       } else {
-        var kindLabel = item.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效';
+        var eMeta = trEmote(item);
+        var kindLabel = tr(item.kind === 'throw' ? 'shop.emoteKindThrow' : 'shop.emoteKindBubble', null, item.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效');
         previewEl.innerHTML =
-          '<div class="shop-emote-visual shop-confirm-emote"><span class="shop-emote-ico">' + item.icon + '</span><span class="shop-emote-caption">「' + item.caption + '」</span></div>' +
-          '<div class="shop-confirm-name">' + item.name + '</div>' +
-          '<div class="shop-confirm-sub">' + item.en + ' · ' + kindLabel + '</div>' +
-          '<p class="shop-confirm-desc">' + item.desc + '</p>';
+          '<div class="shop-emote-visual shop-confirm-emote"><span class="shop-emote-ico">' + item.icon + '</span><span class="shop-emote-caption">' + eMeta.caption + '</span></div>' +
+          '<div class="shop-confirm-name">' + eMeta.name + '</div>' +
+          '<div class="shop-confirm-sub">' + eMeta.en + ' · ' + kindLabel + '</div>' +
+          '<p class="shop-confirm-desc">' + eMeta.desc + '</p>';
       }
     }
     var costEl = $('shop-confirm-cost'), noteEl = $('shop-confirm-note');
@@ -2084,8 +2399,10 @@ function bindPowerTrack() {
     if (costEl) costEl.textContent = String(price);
     if (noteEl) {
       noteEl.textContent = isCue
-        ? ('购买后自动装备' + (item.starsRequired ? ' · 已满足 ' + item.starsRequired + ' 星门槛' : ''))
-        : '购买后永久解锁';
+        ? (item.starsRequired
+          ? tr('shop.confirmNoteCueStars', { n: item.starsRequired }, '购买后自动装备 · 已满足 ' + item.starsRequired + ' 星门槛')
+          : tr('shop.confirmNoteCue', null, '购买后自动装备'))
+        : tr('shop.confirmNoteEmote', null, '购买后永久解锁');
     }
     if (nowEl) nowEl.textContent = String(coinsNow);
     if (leftEl) leftEl.textContent = String(leftCoins);
@@ -2131,7 +2448,7 @@ function bindPowerTrack() {
     persistSave(save);
     applySoundUI();
     if (next) audio.ui();
-    showToast({ text: next ? '声音已开启' : '声音已关闭', type: 'info' });
+    showToast({ text: tr(next ? 'toast.soundOn' : 'toast.soundOff', null, next ? '声音已开启' : '声音已关闭'), type: 'info' });
   }
 
   function applySoundUI() {
@@ -2151,6 +2468,154 @@ function bindPowerTrack() {
       btn.querySelector('svg').appendChild(slash);
     }
     slash.style.display = on ? 'none' : '';
+  }
+
+  function createRenderer3DInstance(glCanvas) {
+    if (!renderer || !Pool.Renderer3D || !glCanvas || renderer.compat) return null;
+    if (renderer._external3d) return renderer._external3d;
+    var r3d = new Pool.Renderer3D(glCanvas, renderer);
+    renderer._external3d = r3d;
+    if (!r3d.failed) {
+      r3d.setTilt((save && save.settings && save.settings.tilt3d) || 0, true);
+      r3d.setCamMotion(!(save && save.settings && save.settings.camMotion3d === false));
+    }
+    return r3d;
+  }
+
+  function applyRender3DUI() {
+    var r3d = renderer && renderer._external3d;
+    var active3d = !!(r3d && r3d.active);
+    var failed = !!(r3d && r3d.failed);
+    if (document.body) document.body.classList.toggle('render-3d', active3d);
+
+    var bOn = $('btn-render-3d');
+    var bOff = $('btn-render-2d');
+    if (bOn) {
+      bOn.classList.toggle('is-active', active3d);
+      bOn.setAttribute('aria-pressed', active3d ? 'true' : 'false');
+      bOn.disabled = failed;
+      bOn.title = tr(failed ? 'pause.btn3dDisabledTitle' : 'pause.btn3dTitle', null, failed ? '当前环境不支持或已丧失 WebGL 上下文' : '切换为 3D 立体画面');
+    }
+    if (bOff) {
+      bOff.classList.toggle('is-active', !active3d);
+      bOff.setAttribute('aria-pressed', !active3d ? 'true' : 'false');
+    }
+
+    var tiltRow = $('pause-tilt-row');
+    if (tiltRow) tiltRow.hidden = !active3d;
+    var tiltOn = !!(r3d && r3d.tiltDeg > 0);
+    var t0 = $('btn-tilt-0');
+    var t10 = $('btn-tilt-10');
+    if (t0) {
+      t0.classList.toggle('is-active', !tiltOn);
+      t0.setAttribute('aria-pressed', !tiltOn ? 'true' : 'false');
+    }
+    if (t10) {
+      t10.classList.toggle('is-active', tiltOn);
+      t10.setAttribute('aria-pressed', tiltOn ? 'true' : 'false');
+    }
+
+    var motionRow = $('pause-motion-row');
+    if (motionRow) motionRow.hidden = !active3d;
+    var motionOn = r3d ? (r3d._camMotionEnabled !== false) : !(save && save.settings && save.settings.camMotion3d === false);
+    var mOn = $('btn-motion-on');
+    var mOff = $('btn-motion-off');
+    if (mOn) {
+      mOn.classList.toggle('is-active', motionOn);
+      mOn.setAttribute('aria-pressed', motionOn ? 'true' : 'false');
+    }
+    if (mOff) {
+      mOff.classList.toggle('is-active', !motionOn);
+      mOff.setAttribute('aria-pressed', !motionOn ? 'true' : 'false');
+    }
+
+    var noteEl = $('pause-perf-note');
+    if (noteEl) {
+      var perf = (r3d && r3d.getPerfStats) ? r3d.getPerfStats() : null;
+      var noteTxt = '';
+      if (!active3d && perf && perf.fallbackReason === 'low_fps') {
+        noteTxt = tr('pause.perf.lowFpsFallback', null, '检测到当前设备 3D 帧率偏低，已自动切回经典 2D 以保证流畅。');
+      } else if (!active3d && perf && perf.fallbackReason === 'context_lost') {
+        noteTxt = tr('pause.perf.contextLost', null, '图形上下文异常，已安全切换至经典 2D 画面。');
+      } else if (!active3d && perf && perf.fallbackReason === 'webgl_unsupported') {
+        noteTxt = tr('pause.perf.webglUnsupported', null, '当前浏览器暂不支持 WebGL，已启用经典 2D 渲染。');
+      } else if (active3d && perf && perf.tier === 'lite' && perf.autoAdjusted) {
+        noteTxt = tr('pause.perf.lite', null, '已自动开启 3D 流畅画质档位，降低功耗与掉帧。');
+      }
+      noteEl.textContent = noteTxt;
+      noteEl.hidden = !noteTxt;
+    }
+  }
+  function setRender3D(wantOn) {
+    var r3d = renderer && renderer._external3d;
+    if (wantOn && !r3d && Pool.Renderer3D && $('gl-canvas') && renderer && !renderer.compat) {
+      r3d = createRenderer3DInstance($('gl-canvas'));
+    }
+    if (wantOn && (!r3d || r3d.failed)) {
+      applyRender3DUI();
+      showToast({ text: tr('toast.noWebgl', null, '当前环境不支持 WebGL，保持经典 2D 渲染'), type: 'info' });
+      return;
+    }
+    var next = !!wantOn;
+    if (r3d && r3d.active === next) {
+      applyRender3DUI();
+      showToast({ text: tr(next ? 'toast.already3d' : 'toast.already2d', null, next ? '当前已是 3D 立体画面' : '当前已是经典 2D 画面'), type: 'info' });
+      return;
+    }
+    if (r3d) {
+      if (next && r3d._perf) r3d._perf.fallbackReason = null;
+      r3d.setActive(next);
+      if (next) {
+        r3d.setTilt((save && save.settings && save.settings.tilt3d) || 0, true);
+        r3d.setCamMotion(!(save && save.settings && save.settings.camMotion3d === false));
+      }
+    }
+    withSave(function () {
+      save.settings.render3d = next;
+      persistSave(save);
+    });
+    if (renderer && renderer.resize) renderer.resize(true);
+    applyRendererInsets();
+    applyRender3DUI();
+    showToast({ text: tr(next ? 'toast.switched3d' : 'toast.switched2d', null, next ? '已切换为 3D 立体画面' : '已切换为经典 2D 画面'), type: 'info' });
+  }
+  function toggleRender3D() {
+    var r3d = renderer && renderer._external3d;
+    setRender3D(!(r3d && r3d.active));
+  }
+  function setTilt3D(deg) {
+    var r3d = renderer && renderer._external3d;
+    if (!r3d || !r3d.active) return;
+    var nextDeg = Number(deg) > 0 ? 10 : 0;
+    if (r3d.tiltDeg === nextDeg) {
+      applyRender3DUI();
+      return;
+    }
+    r3d.setTilt(nextDeg);
+    withSave(function () {
+      save.settings.tilt3d = nextDeg;
+      persistSave(save);
+    });
+    if (renderer && renderer.resize) renderer.resize(true);
+    applyRendererInsets();
+    applyRender3DUI();
+    showToast({ text: tr(nextDeg > 0 ? 'toast.tiltOn' : 'toast.tiltOff', null, nextDeg > 0 ? '球台已启用 10° 3D 立体倾角' : '球台已切回标准俯视'), type: 'info' });
+  }
+  function setCamMotion3D(wantOn) {
+    var next = !!wantOn;
+    var r3d = renderer && renderer._external3d;
+    if (r3d && r3d.setCamMotion) r3d.setCamMotion(next);
+    withSave(function () {
+      save.settings.camMotion3d = next;
+      persistSave(save);
+    });
+    applyRender3DUI();
+    showToast({ text: tr(next ? 'toast.camMotionOn' : 'toast.camMotionOff', null, next ? '已开启柔和运镜（瞄准时自动锁定）' : '已切换为稳固固定视角'), type: 'info' });
+  }
+  function toggleTilt3D() {
+    var r3d = renderer && renderer._external3d;
+    if (!r3d || !r3d.active) return;
+    setTilt3D(r3d.tiltDeg > 0 ? 0 : 10);
   }
 
   /* 全屏：桌面 F 键 / 手机右上角按钮共用。X5 与旧内核只有 webkit 前缀，两种都试。 */
@@ -2233,7 +2698,7 @@ function bindPowerTrack() {
 
   function restartGame() {
     if (game && game.mode === 'online') {
-      showToast({ text: '联机对战不支持中途重开，可继续对局或退出房间', type: 'info' });
+      showToast({ text: tr('online.restartBlocked', null, '联机对战不支持中途重开，可继续对局或退出房间'), type: 'info' });
       return;
     }
     hideAllScreens();
@@ -2259,6 +2724,7 @@ function bindPowerTrack() {
   function openPause() {
     if (!game || game.phase === 'menu' || game.phase === 'over' || game.paused) return;
     if (game.pause()) {
+      applyRender3DUI();
       showScreen('pause', true);
       if (audio) audio.ui();
     }
@@ -2329,23 +2795,24 @@ function bindPowerTrack() {
 
     if (isLevel && s.level) {
       var lv = s.level;
-      $('hud-level-name').textContent = lv.name;
+      var lvMeta = trLevel(lv);
+      $('hud-level-name').textContent = lvMeta.name;
       var prog = s.levelProgress || null;
       var left = prog ? prog.shotsLeft : Math.max(0, s.maxShots - s.shots);
       var remain = prog ? prog.remaining : s.remaining;
       // 手机端只留关键信息，详细目标数交给顶栏的进球洞
       var total = prog ? prog.total : (lv.targets || lv.balls || []).length;
       $('hud-level-shots').textContent = isTouchDevice
-        ? ('剩余 ' + left + ' 杆')
-        : ('剩余 ' + left + ' 杆 · 目标球 ' + remain + '/' + total + ' · 标准 ' + lv.par + ' 杆');
+        ? tr('hud.levelShotsTouch', { left: left }, '剩余 ' + left + ' 杆')
+        : tr('hud.levelShotsDesk', { left: left, rem: remain, total: total, par: lv.par }, '剩余 ' + left + ' 杆 · 目标球 ' + remain + '/' + total + ' · 标准 ' + lv.par + ' 杆');
       var goalEl = $('hud-level-goal');
-      if (goalEl) goalEl.textContent = (lv.goal && lv.goal.label) ? lv.goal.label : ('清光 ' + total + ' 颗目标球');
+      if (goalEl) goalEl.textContent = lvMeta.goalLabel || tr('hud.levelGoalFallback', { total: total }, '清光 ' + total + ' 颗目标球');
       var rulesEl = $('hud-level-rules');
-      if (rulesEl) rulesEl.textContent = (lv.rules && (lv.rules.summary || lv.rules.note)) ? (lv.rules.summary || lv.rules.note) : '';
+      if (rulesEl) rulesEl.textContent = (lvMeta.rulesSummary || lvMeta.rulesNote) ? (lvMeta.rulesSummary || lvMeta.rulesNote) : '';
       var sideRules = $('side-rules');
       if (sideRules) {
-        var note = (lv.rules && lv.rules.note) ? lv.rules.note : '';
-        sideRules.textContent = (lv.rules && lv.rules.summary ? lv.rules.summary : '') + (note ? '\n' + note : '');
+        var note = lvMeta.rulesNote || '';
+        sideRules.textContent = (lvMeta.rulesSummary || '') + (note ? '\n' + note : '');
       }
     } else {
       var goalEl2 = $('hud-level-goal'); if (goalEl2) goalEl2.textContent = '';
@@ -2368,9 +2835,13 @@ function bindPowerTrack() {
       // 双人对战最需要“现在轮到谁”：非当前回合整张卡压暗，当前回合加亮边
       card.classList.toggle('is-idle', !isTurn);
       card.classList.toggle('is-ai', !!p.isAI);
-      $('player-name-' + cardIdx).textContent = isOnlineMode ? (i === online.mySeat ? '我' : '对手') : p.name;
+      $('player-name-' + cardIdx).textContent = isOnlineMode
+        ? tr(i === online.mySeat ? 'common.me' : 'common.opp', null, i === online.mySeat ? '我' : '对手')
+        : p.name;
       var avEl = $('avatar-' + cardIdx);
-      var avLabel = isOnlineMode ? (i === online.mySeat ? '我' : '对手') : (p.short || (p.isAI ? 'AI' : '你'));
+      var avLabel = isOnlineMode
+        ? tr(i === online.mySeat ? 'common.me' : 'common.opp', null, i === online.mySeat ? '我' : '对手')
+        : (p.short || (p.isAI ? tr('common.aiShort', null, 'AI') : tr('common.you', null, '你')));
       var avSrc = Pool.ASSETS && Pool.ASSETS.avatars && (p.isAI ? Pool.ASSETS.avatars.ai : ((isOnlineMode ? i === online.mySeat : i === 0) ? Pool.ASSETS.avatars.player : Pool.ASSETS.avatars.opp));
       var chatBadgeHtml = (isOnlineMode && cardIdx === 0)
         ? '<span class="avatar-chat-badge' + (chatUnread ? ' has-unread' : '') + '" id="avatar-chat-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2h9A3.5 3.5 0 0 1 20 5.5v7A3.5 3.5 0 0 1 16.5 16h-5.3L6.5 20.5V16H6.2A2.2 2.2 0 0 1 4 13.8Z" fill="#ffffff" stroke="#0d140f" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.6" cy="9" r="1.25" fill="#18221b"/><circle cx="12" cy="9" r="1.25" fill="#18221b"/><circle cx="15.4" cy="9" r="1.25" fill="#18221b"/></svg></span>'
@@ -2385,20 +2856,22 @@ function bindPowerTrack() {
       var groupText = '';
       var stripNums = [];
       if (isLevel) {
-        var lv = s.level;
-        var tlist = (lv && lv.targets) ? lv.targets : (lv && lv.balls ? lv.balls.map(function (b) { return b.number; }) : []);
-        groupText = '目标 ' + s.remaining + '/' + tlist.length;
+        var lv2 = s.level;
+        var tlist = (lv2 && lv2.targets) ? lv2.targets : (lv2 && lv2.balls ? lv2.balls.map(function (b) { return b.number; }) : []);
+        groupText = tr('hud.groupLevel', { rem: s.remaining, total: tlist.length }, '目标 ' + s.remaining + '/' + tlist.length);
         for (var k = 0; k < tlist.length; k++) stripNums.push(tlist[k]);
       } else if (p.group) {
         var eightLeft = game.countGroup(p.group) === 0;
-        groupText = eightLeft ? '目标 · 黑八' : (p.group === 'solid' ? '全色球 · 1-7' : '花色球 · 9-15');
+        groupText = eightLeft
+          ? tr('hud.groupEight', null, '目标 · 黑八')
+          : tr(p.group === 'solid' ? 'hud.groupSolid' : 'hud.groupStripe', null, p.group === 'solid' ? '全色球 · 1-7' : '花色球 · 9-15');
         if (eightLeft) stripNums = [8];
         else {
           var start = p.group === 'solid' ? 1 : 9;
           for (var n = start; n < start + 7; n++) stripNums.push(n);
         }
       } else {
-        groupText = '待定';
+        groupText = tr('hud.groupPendingShort', null, '待定');
         stripNums = [0, 0, 0, 0, 0, 0, 0];
       }
       $('player-group-' + cardIdx).textContent = groupText;
@@ -2425,9 +2898,9 @@ function bindPowerTrack() {
       if (isOpenMatch && pottedNums.length > 0) {
         pottedNums.sort(function (a, b) { return a - b; });
         openBar.hidden = false;
-        openBar.innerHTML = '<span class="open-potted-label">已进</span>' +
+        openBar.innerHTML = '<span class="open-potted-label">' + tr('hud.openPottedLabel', null, '已进') + '</span>' +
           '<span class="open-potted-balls">' + pottedNums.map(function (num) { return ballChipHTML(num, true); }).join('') + '</span>' +
-          '<span class="open-potted-counts">全色余' + solidRem + ' · 花色余' + stripeRem + '</span>';
+          '<span class="open-potted-counts">' + tr('hud.openPottedCounts', { solid: solidRem, stripe: stripeRem }, '全色余' + solidRem + ' · 花色余' + stripeRem) + '</span>';
       } else {
         openBar.hidden = true;
         openBar.innerHTML = '';
@@ -2436,21 +2909,25 @@ function bindPowerTrack() {
 
     var activeP = s.players[s.activePlayer];
     var turnText = '—';
-    if (s.phase === 'over') turnText = '对局结束';
-    else if (s.paused) turnText = '已暂停';
-    else if (isLevel) turnText = s.aiThinking ? '机器人思考中' : '关卡挑战';
+    if (s.phase === 'over') turnText = tr('hud.turnOver', null, '对局结束');
+    else if (s.paused) turnText = tr('hud.turnPaused', null, '已暂停');
+    else if (isLevel) turnText = s.aiThinking ? tr('hud.turnAiThinking', null, '机器人思考中') : tr('hud.turnLevel', null, '关卡挑战');
     else if (activeP) {
-      if (s.mode === 'pvp') turnText = (isTouchDevice ? (activeP.short || 'P1') : activeP.name) + ' 回合';
-      else if (activeP.isAI) turnText = s.aiThinking ? '思考中…' : 'AI 回合';
-      else if (isOnlineMode) turnText = (activeP && activeP.isAI) ? '—' : ((s.activePlayer === online.mySeat) ? (s.phase === 'shooting' ? '你击球中' : '你的回合') : (s.phase === 'shooting' ? '对手击球中' : '对手回合'));
-      else turnText = s.phase === 'shooting' ? '击球中…' : '你的回合';
+      if (s.mode === 'pvp') turnText = tr('hud.turnPvp', { name: isTouchDevice ? (activeP.short || tr('common.p1Short', null, 'P1')) : activeP.name }, (isTouchDevice ? (activeP.short || 'P1') : activeP.name) + ' 回合');
+      else if (activeP.isAI) turnText = tr(s.aiThinking ? 'hud.turnAiWait' : 'hud.turnAi', null, s.aiThinking ? '思考中…' : 'AI 回合');
+      else if (isOnlineMode) turnText = (activeP && activeP.isAI) ? '—' : ((s.activePlayer === online.mySeat)
+        ? tr(s.phase === 'shooting' ? 'hud.turnYouShoot' : 'hud.turnYour', null, s.phase === 'shooting' ? '你击球中' : '你的回合')
+        : tr(s.phase === 'shooting' ? 'hud.turnOppShoot' : 'hud.turnOpp', null, s.phase === 'shooting' ? '对手击球中' : '对手回合'));
+      else turnText = tr(s.phase === 'shooting' ? 'hud.turnShooting' : 'hud.turnYour', null, s.phase === 'shooting' ? '击球中…' : '你的回合');
     }
     $('turn-label').textContent = turnText;
 
     var cue = s.cue || game.cue;
     if (cue) {
-      $('cue-name').textContent = cue.name;
-      $('cue-stats').textContent = (cue.role || '均衡型') + ' · 力量 ' + Math.round(cue.power * 100) + ' · 旋转 ' + Math.round(cue.spin * 100);
+      var cMeta = trCue(cue);
+      $('cue-name').textContent = cMeta.name;
+      $('cue-stats').textContent = tr('hud.cueStats', { role: cMeta.role, power: Math.round(cue.power * 100), spin: Math.round(cue.spin * 100) },
+        cMeta.role + ' · 力量 ' + Math.round(cue.power * 100) + ' · 旋转 ' + Math.round(cue.spin * 100));
       if (cue.id !== lastThumbCueId) updateCueThumb(cue);
     }
 
@@ -2467,13 +2944,13 @@ function bindPowerTrack() {
         var bfRebreak = $('btn-break-rebreak');
         var bfAlt = $('btn-break-kitchen');
         if (showEightBf) {
-          if (bfMsg) bfMsg.textContent = '开球进黑8（已重置）：';
-          if (bfRebreak) bfRebreak.textContent = '重新开球';
-          if (bfAlt) bfAlt.textContent = '继续击打';
+          if (bfMsg) bfMsg.textContent = tr('hud.breakEightMsg', null, '开球进黑8（已重置）：');
+          if (bfRebreak) bfRebreak.textContent = tr('hud.rebreakBtn', null, '重新开球');
+          if (bfAlt) bfAlt.textContent = tr('hud.continueShotBtn', null, '继续击打');
         } else {
-          if (bfMsg) bfMsg.textContent = '开球违例：';
-          if (bfRebreak) bfRebreak.textContent = '重新开球';
-          if (bfAlt) bfAlt.textContent = '线后自由球';
+          if (bfMsg) bfMsg.textContent = tr('hud.breakFoulMsg', null, '开球违例：');
+          if (bfRebreak) bfRebreak.textContent = tr('hud.rebreakBtn', null, '重新开球');
+          if (bfAlt) bfAlt.textContent = tr('hud.kitchenFreeBtn', null, '线后自由球');
         }
       }
     }
@@ -2511,26 +2988,29 @@ function bindPowerTrack() {
     var hint = $('hint-text');
     if (!hint || !s) return;
     var text;
-    if (s.phase === 'over') text = '本局结束';
-    else if (s.paused) text = '球局已暂停';
-    else if (s.phase === 'shooting') text = '球在滚动 · 等待停稳';
-    else if (s.cueDragging) text = '抓着母球拖动 · 松手放下';
+    if (s.phase === 'over') text = tr('hint.over', null, '本局结束');
+    else if (s.paused) text = tr('hint.paused', null, '球局已暂停');
+    else if (s.phase === 'shooting') text = tr('hint.shooting', null, '球在滚动 · 等待停稳');
+    else if (s.cueDragging) text = tr('hint.dragging', null, '抓着母球拖动 · 松手放下');
     else if (s.mode === 'online' && online.active && s.activePlayer !== online.mySeat) {
       var ra = game && game.remoteAim;
-      if (game && (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging)))) text = '对手获得自由球 · 正在摆球…';
-      else if (ra && (ra.charging || ra.power > 0.03)) text = '对手蓄力出杆中… (' + Math.round((ra.power || 0) * 100) + '%)';
-      else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) text = '对手正在瞄准球路…';
-      else text = '对手回合 · 等待对手出杆';
+      if (game && (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging)))) text = tr('hint.oppBallInHand', null, '对手获得自由球 · 正在摆球…');
+      else if (ra && (ra.charging || ra.power > 0.03)) text = tr('hint.oppCharging', { pct: Math.round((ra.power || 0) * 100) }, '对手蓄力出杆中… (' + Math.round((ra.power || 0) * 100) + '%)');
+      else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) text = tr('hint.oppAiming', null, '对手正在瞄准球路…');
+      else text = tr('hint.oppTurn', null, '对手回合 · 等待对手出杆');
     }
-    else if (s.mode === 'level' && s.ballInHand) text = isTouchDevice ? '自由球 · 按住球桌拖动母球，松手放下' : '自由球 · 移动鼠标预览位置 · 按住拖到想要的位置';
-    else if (s.ballReAdjust && !s.isAI) text = isTouchDevice ? '母球已放好 · 还能再按住母球拖动 · 也可以直接瞄准' : '母球已放好 · 还能再按住母球拖动调整 · 也可以直接瞄准';
-    else if (s.ballInHand && !s.isAI) text = isTouchDevice ? '对手犯规 · 自由球：按住球桌拖动母球摆放' : '对手犯规 · 自由球：移动鼠标预览位置 · 按住拖到想要的位置';
-    else if (s.ballInHand && s.isAI) text = '机器人获得自由球 · 正在选择摆球位置';
-    else if (s.aiThinking) text = '机器人正在计算角度与走位…';
-    else if (s.isAI) text = '机器人正在瞄准…';
-    else if (s.charging) text = isTouchDevice ? '蓄力中 · 松手击球' : '蓄力中 · 松开左键出杆';
-    else if (s.mode === 'level') text = '剩余 ' + Math.max(0, s.maxShots - s.shots) + ' 杆 · ' + (isTouchDevice ? '拖动瞄准 · 按住出杆键蓄力' : '移动鼠标瞄准，按住左键蓄力');
-    else text = isTouchDevice ? '拖动球桌瞄准 · 按住「蓄力出杆」蓄力 · 松开击球' : '移动鼠标瞄准 · 按住左键蓄力 · 松开击球 · ←→ 微调';
+    else if (s.mode === 'level' && s.ballInHand) text = tr(isTouchDevice ? 'hint.levelBihTouch' : 'hint.levelBihDesk');
+    else if (s.ballReAdjust && !s.isAI) text = tr(isTouchDevice ? 'hint.reAdjustTouch' : 'hint.reAdjustDesk');
+    else if (s.ballInHand && !s.isAI) text = tr(isTouchDevice ? 'hint.bihTouch' : 'hint.bihDesk');
+    else if (s.ballInHand && s.isAI) text = tr('hint.aiBih', null, '机器人获得自由球 · 正在选择摆球位置');
+    else if (s.aiThinking) text = tr('hint.aiThink', null, '机器人正在计算角度与走位…');
+    else if (s.isAI) text = tr('hint.aiAim', null, '机器人正在瞄准…');
+    else if (s.charging) text = tr(isTouchDevice ? 'hud.powerHintChargingTouch' : 'hud.powerHintChargingDesk');
+    else if (s.mode === 'level') {
+      var act = tr(isTouchDevice ? 'hint.levelActionTouch' : 'hint.levelActionDesk');
+      text = tr('hint.levelAim', { shots: Math.max(0, s.maxShots - s.shots), action: act });
+    }
+    else text = tr(isTouchDevice ? 'hint.defaultTouch' : 'hint.defaultDesk');
     if (hint.textContent !== text) hint.textContent = text;
   }
 
@@ -2617,10 +3097,10 @@ function bindPowerTrack() {
       if (tl) {
         var ra = game.remoteAim;
         var oppText;
-        if (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging))) oppText = '对手摆球中';
-        else if (ra && (ra.charging || ra.power > 0.03)) oppText = '对手蓄力中';
-        else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) oppText = '对手瞄准中';
-        else oppText = '对手回合';
+        if (game.freeBallSeat === (1 - online.mySeat) || (ra && (ra.ballInHand || ra.dragging))) oppText = tr('hud.turnOppBall', null, '对手摆球中');
+        else if (ra && (ra.charging || ra.power > 0.03)) oppText = tr('hud.turnOppCharge', null, '对手蓄力中');
+        else if (ra && ra.active && Date.now() - ra.updatedAt < 2500) oppText = tr('hud.turnOppAim', null, '对手瞄准中');
+        else oppText = tr('hud.turnOpp', null, '对手回合');
         if (tl.textContent !== oppText) tl.textContent = oppText;
       }
     }
@@ -2631,7 +3111,7 @@ function bindPowerTrack() {
     // 回合文字/提示在状态变化时刷新即可，这里只处理蓄力提示
     if (s.charging) {
       var ph = $('power-hint');
-      var chargeText = isTouchDevice ? '蓄力中 · 松手击球' : '蓄力中 · 松开左键出杆';
+      var chargeText = tr(isTouchDevice ? 'hud.powerHintChargingTouch' : 'hud.powerHintChargingDesk', null, isTouchDevice ? '蓄力中 · 松手击球' : '蓄力中 · 松开左键出杆');
       if (ph && ph.textContent !== chargeText) {
         ph.textContent = chargeText;
         ph.classList.add('charging');
@@ -2640,7 +3120,7 @@ function bindPowerTrack() {
       var ph2 = $('power-hint');
       if (ph2) {
         // 手机侧栏只有 56px 宽，提示必须极短，否则换行会撑高控件带
-        var baseHint = isTouchDevice ? '从上往下拖 · 松手出杆' : '按住左键蓄力 · 松开击球';
+        var baseHint = tr(isTouchDevice ? 'hud.powerHintTouch' : 'hud.powerHintDesk', null, isTouchDevice ? '从上往下拖 · 松手出杆' : '按住左键蓄力 · 松开击球');
         if (ph2.textContent !== baseHint) ph2.textContent = baseHint;
         if (ph2.classList.contains('charging')) ph2.classList.remove('charging');
       }
@@ -2675,14 +3155,17 @@ function bindPowerTrack() {
     }
     var dot = $('spin-dot');
     if (dot) dot.style.transform = 'translate(' + (x * 43) + 'px,' + (-y * 43) + 'px)';
-    var lx = '中杆', ly = '无旋转';
-    if (x > 0.16) lx = '右塞';
-    else if (x < -0.16) lx = '左塞';
-    // 细化到中高杆 / 中低杆，避免 11 个击球点里的两档被笼统显示成「高杆/低杆」
-    if (y > 0.45) ly = '高杆';
-    else if (y > 0.16) ly = '中高杆';
-    else if (y < -0.45) ly = '低杆';
-    else if (y < -0.16) ly = '中低杆';
+    var axis = (Pool.I18n && Pool.I18n.spinAxis) ? Pool.I18n.spinAxis(x, y) : null;
+    var lx = axis ? axis.xLabel : '中杆', ly = axis ? axis.yLabel : '无旋转';
+    if (!axis) {
+      if (x > 0.16) lx = '右塞';
+      else if (x < -0.16) lx = '左塞';
+      // 细化到中高杆 / 中低杆，避免 11 个击球点里的两档被笼统显示成「高杆/低杆」
+      if (y > 0.45) ly = '高杆';
+      else if (y > 0.16) ly = '中高杆';
+      else if (y < -0.45) ly = '低杆';
+      else if (y < -0.16) ly = '中低杆';
+    }
     var lxEl = $('spin-label-x');
     var lyEl = $('spin-label-y');
     if (lxEl) lxEl.textContent = lx;
@@ -2694,11 +3177,11 @@ function bindPowerTrack() {
     aimLocked = !!on;
     var hint = $('hint-text');
     if (hint) {
-      if (isTouchDevice) hint.textContent = aimLocked ? $('spin-hint').textContent : '拖动球桌瞄准 · 按住蓄力，松手出杆';
-      else if (aimLocked) hint.textContent = '瞄准已锁定 · 按 L 解锁 · 按 Space 蓄力出杆';
-      else hint.textContent = '移动鼠标瞄准 · 按住左键蓄力 · 松开击球';
+      if (isTouchDevice) hint.textContent = aimLocked ? $('spin-hint').textContent : tr('hint.aimUnlockedTouch', null, '拖动球桌瞄准 · 按住蓄力，松手出杆');
+      else if (aimLocked) hint.textContent = tr('hint.aimLockedDesk', null, '瞄准已锁定 · 按 L 解锁 · 按 Space 蓄力出杆');
+      else hint.textContent = tr('hint.aimUnlockedDesk', null, '移动鼠标瞄准 · 按住左键蓄力 · 松开击球');
     }
-    if (!quiet) showToast({ text: aimLocked ? '瞄准已锁定，调整击球点不会改变方向' : '瞄准已解锁', type: 'info' });
+    if (!quiet) showToast({ text: tr(aimLocked ? 'toast.aimLockOn' : 'toast.aimLockOff', null, aimLocked ? '瞄准已锁定，调整击球点不会改变方向' : '瞄准已解锁'), type: 'info' });
   }
 
   function toggleAimLock() {
@@ -2710,7 +3193,7 @@ function bindPowerTrack() {
     var widget = $('spin-widget');
     if (!widget) return;
     if (game && game.mode === 'level' && game.level && game.level.allowSpin === false) {
-      showToast({ text: '本关不提供旋转控制', type: 'foul' });
+      showToast({ text: tr('toast.levelNoSpin', null, '本关不提供旋转控制'), type: 'foul' });
       return;
     }
     widget.classList.toggle('open');
@@ -2719,7 +3202,7 @@ function bindPowerTrack() {
   }
   function openSpinPanel() {
     if (game && game.mode === 'level' && game.level && game.level.allowSpin === false) {
-      showToast({ text: '本关为固定杆法练习，不提供旋转控制', type: 'info' });
+      showToast({ text: tr('toast.levelNoSpinInfo', null, '本关为固定杆法练习，不提供旋转控制'), type: 'info' });
       return;
     }
     $('spin-widget').classList.add('open');
@@ -2777,7 +3260,12 @@ function bindPowerTrack() {
     for (var k in save.cleared) if (save.cleared[k]) cleared++;
     var totalLevels = (Pool.LEVELS || []).length;
     var rec = save.record || { wins: 0, losses: 0 };
-    $('menu-record-text').textContent = '通关 ' + cleared + '/' + totalLevels + ' · ' + (rec.wins || 0) + ' 胜 ' + (rec.losses || 0) + ' 负';
+    $('menu-record-text').textContent = tr('menu.recordText', {
+      cleared: cleared,
+      total: totalLevels,
+      wins: rec.wins || 0,
+      losses: rec.losses || 0
+    }, '通关 ' + cleared + '/' + totalLevels + ' · ' + (rec.wins || 0) + ' 胜 ' + (rec.losses || 0) + ' 负');
     var lit = U.clamp(Math.ceil(stars / 6), 0, 5);
     var starHTML = '';
     for (var i = 0; i < 5; i++) {
@@ -2797,10 +3285,11 @@ function bindPowerTrack() {
 
   function refreshMenuCue(cue) {
     if (!cue) return;
-    $('menu-cue-name').textContent = cue.name;
-    $('showcase-name').textContent = cue.name;
-    $('showcase-en').textContent = cue.en;
-    $('showcase-tier').textContent = cue.en.split(' ')[0] || 'CUE';
+    var cMeta = trCue(cue);
+    $('menu-cue-name').textContent = cMeta.name;
+    $('showcase-name').textContent = cMeta.name;
+    $('showcase-en').textContent = cMeta.en;
+    $('showcase-tier').textContent = cMeta.en.split(' ')[0] || 'CUE';
     $('showcase-power').textContent = Math.round(cue.power * 100);
     $('showcase-spin').textContent = Math.round(cue.spin * 100);
     $('showcase-aim').textContent = Math.round(cue.aim * 100);
@@ -2820,9 +3309,12 @@ function bindPowerTrack() {
     var grid = $('level-grid');
     if (!grid) return;
     var levels = Pool.LEVELS || [];
+    var clearedLabel = tr('levels.cleared', null, '已通关');
+    var unlockPrevLabel = tr('levels.unlockPrev', null, '通过上一关解锁');
     var html = '';
     for (var i = 0; i < levels.length; i++) {
       var lv = levels[i];
+      var lvMeta = trLevel(lv);
       var unlocked = i === 0 || (save.cleared && save.cleared[levels[i - 1].id]);
       var stars = (save.stars && save.stars[lv.id]) || 0;
       var mini = '';
@@ -2836,13 +3328,14 @@ function bindPowerTrack() {
       }
       var diff = '';
       for (var d = 0; d < 5; d++) diff += '<i class="' + (d < lv.difficulty ? 'on' : '') + '"></i>';
-      html += '<article class="level-card ' + (unlocked ? '' : 'locked') + ' ' + (stars > 0 ? 'best' : '') + '" data-level-id="' + lv.id + '">' +
-        '<div class="level-card-top"><span class="level-index">LEVEL ' + String(i + 1).padStart(2, '0') + '</span><span class="level-diff">' + diff + '</span></div>' +
-        '<h3>' + lv.name + '</h3><span class="level-sub">' + (lv.subtitle || '') + '</span>' +
+      var lvIdx = tr('levels.index', { num: String(i + 1).padStart(2, '0') }, 'LEVEL ' + String(i + 1).padStart(2, '0'));
+      html += '<article class="level-card ' + (unlocked ? '' : 'locked') + ' ' + (stars > 0 ? 'best' : '') + '" data-level-id="' + lv.id + '" data-cleared-label="' + clearedLabel + '">' +
+        '<div class="level-card-top"><span class="level-index">' + lvIdx + '</span><span class="level-diff">' + diff + '</span></div>' +
+        '<h3>' + lvMeta.name + '</h3><span class="level-sub">' + (lvMeta.subtitle || '') + '</span>' +
         '<div class="level-balls-mini">' + mini + '</div>' +
         '<div class="level-card-foot"><span class="level-stars">' + starHTML + '</span>' +
         '<span class="level-reward"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5v9M9.8 9.5h3.5a1.8 1.8 0 0 1 0 3.5h-2.6a1.8 1.8 0 0 0 0 3.5h3.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' + (lv.rewardCoins || 0) + '</span></div>' +
-        (unlocked ? '' : '<div class="level-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>通过上一关解锁</div>') +
+        (unlocked ? '' : '<div class="level-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>' + unlockPrevLabel + '</div>') +
         '</article>';
     }
     grid.innerHTML = html;
@@ -2895,27 +3388,28 @@ function bindPowerTrack() {
     }
     var kicker = $('shop-kicker'), title = $('shop-title'), lead = $('shop-lead');
     if (shopTab === 'emotes') {
-      if (kicker) kicker.textContent = '表情动效';
-      if (title) title.textContent = '互动表情';
-      if (lead) lead.textContent = '在线对战时可在头像下方展示动效气泡或向对手投掷互动道具；购买后永久解锁。';
+      if (kicker) kicker.textContent = tr('shop.kickerEmotes', null, '表情动效');
+      if (title) title.textContent = tr('shop.titleEmotes', null, '互动表情');
+      if (lead) lead.textContent = tr('shop.leadEmotes', null, '在线对战时可在头像下方展示动效气泡或向对手投掷互动道具；购买后永久解锁。');
       var emotes = C.emotes || [];
       var coinsNow = save.coins || 0;
       var eHtml = '';
       for (var ei = 0; ei < emotes.length; ei++) {
         var em = emotes[ei];
+        var eMeta = trEmote(em);
         var ownedEm = game.isEmoteUnlocked(em.id);
         var canBuyEm = coinsNow >= em.price;
-        var kindLabel = em.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效';
-        var bText = ownedEm ? '已解锁' : (canBuyEm ? '购买解锁' : '金币不足');
+        var kindLabel = tr(em.kind === 'throw' ? 'shop.emoteKindThrow' : 'shop.emoteKindBubble', null, em.kind === 'throw' ? '抛物线飞掷互动' : '头像下方动效');
+        var bText = ownedEm ? tr('shop.unlockedBtn', null, '已解锁') : (canBuyEm ? tr('shop.buyUnlockBtn', null, '购买解锁') : tr('shop.noCoinsBtn', null, '金币不足'));
         var bCls = ownedEm ? 'equipped' : (canBuyEm ? '' : 'locked');
         eHtml += '<article class="shop-card ' + (ownedEm ? 'equipped' : '') + '">' +
-          '<div class="shop-card-top"><span class="shop-tier">' + em.tier + '</span>' +
-          (ownedEm ? '<span class="shop-owned">已拥有</span>' : '') + '</div>' +
-          '<div class="shop-emote-visual"><span class="shop-emote-ico">' + em.icon + '</span><span class="shop-emote-caption">「' + em.caption + '」</span></div>' +
-          '<h3>' + em.name + '</h3><div class="shop-en">' + em.en + ' · ' + kindLabel + '</div>' +
-          '<p class="shop-desc">' + em.desc + '</p>' +
+          '<div class="shop-card-top"><span class="shop-tier">' + eMeta.tier + '</span>' +
+          (ownedEm ? '<span class="shop-owned">' + tr('shop.owned', null, '已拥有') + '</span>' : '') + '</div>' +
+          '<div class="shop-emote-visual"><span class="shop-emote-ico">' + em.icon + '</span><span class="shop-emote-caption">' + eMeta.caption + '</span></div>' +
+          '<h3>' + eMeta.name + '</h3><div class="shop-en">' + eMeta.en + ' · ' + kindLabel + '</div>' +
+          '<p class="shop-desc">' + eMeta.desc + '</p>' +
           '<div class="shop-foot">' +
-          (ownedEm ? '<span class="shop-price">' + (em.price ? em.price + ' 金币' : '默认解锁') + '</span>' :
+          (ownedEm ? '<span class="shop-price">' + (em.price ? tr('shop.coinsUnit', { n: em.price }, em.price + ' 金币') : tr('shop.defaultUnlocked', null, '默认解锁')) + '</span>' :
             '<span class="shop-price"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5v9M9.8 9.5h3.5a1.8 1.8 0 0 1 0 3.5h-2.6a1.8 1.8 0 0 0 0 3.5h3.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' + em.price + '</span>') +
           '<button class="shop-buy ' + bCls + '"' + (ownedEm || !canBuyEm ? ' disabled' : ' data-emote-shop-buy="' + em.id + '"') + '>' + bText + '</button>' +
           '</div></article>';
@@ -2924,24 +3418,25 @@ function bindPowerTrack() {
       refreshMenuCoins();
       return;
     }
-    if (kicker) kicker.textContent = '球杆收藏';
-    if (title) title.textContent = '球杆商店';
-    if (lead) lead.textContent = '通关获得金币；星星达到门槛后，方可购买对应球杆。部分球杆为关卡首通奖励，也可用金币提前购买。';
+    if (kicker) kicker.textContent = tr('shop.kickerCues', null, '球杆收藏');
+    if (title) title.textContent = tr('shop.titleCues', null, '球杆商店');
+    if (lead) lead.textContent = tr('shop.leadCues', null, '通关获得金币；星星达到门槛后，方可购买对应球杆。部分球杆为关卡首通奖励，也可用金币提前购买。');
     var stars = game.totalStars();
     var coins = save.coins || 0;
     var html = '';
     for (var i = 0; i < C.cues.length; i++) {
       var cue = C.cues[i];
+      var cMeta = trCue(cue);
       var owned = game.isCueOwned(cue.id);
       var equipped = save.equipped === cue.id;
       var starOk = stars >= (cue.starsRequired || 0);
       var coinOk = coins >= cue.price;
       var btnText = '', btnClass = '', btnAction = 'buy';
-      if (equipped) { btnText = '已装备'; btnClass = 'equipped'; btnAction = 'none'; }
-      else if (owned) { btnText = '装备'; btnAction = 'equip'; }
-      else if (!starOk) { btnText = '未解锁'; btnClass = 'locked'; btnAction = 'none'; }
-      else if (!coinOk) { btnText = '金币不足'; btnClass = 'locked'; btnAction = 'none'; }
-      else { btnText = '购买'; btnAction = 'buy'; }
+      if (equipped) { btnText = tr('shop.equippedBtn', null, '已装备'); btnClass = 'equipped'; btnAction = 'none'; }
+      else if (owned) { btnText = tr('shop.equipBtn', null, '装备'); btnAction = 'equip'; }
+      else if (!starOk) { btnText = tr('shop.lockedBtn', null, '未解锁'); btnClass = 'locked'; btnAction = 'none'; }
+      else if (!coinOk) { btnText = tr('shop.noCoinsBtn', null, '金币不足'); btnClass = 'locked'; btnAction = 'none'; }
+      else { btnText = tr('shop.buyBtn', null, '购买'); btnAction = 'buy'; }
       var styleVars = '--cue-butt:' + cue.colors.butt + ';--cue-shaft:' + cue.colors.shaft + ';--cue-accent:' + cue.colors.accent + ';--cue-wrap:' + (cue.colors.wrap || '#24150f');
       var rewardTag = '';
       if (C.levelRewardCues) {
@@ -2949,30 +3444,26 @@ function bindPowerTrack() {
           if (C.levelRewardCues[rk] !== cue.id) continue;
           var rewardLv = null;
           for (var rl = 0; rl < (Pool.LEVELS || []).length; rl++) if (Pool.LEVELS[rl].id === rk) rewardLv = Pool.LEVELS[rl];
-          rewardTag = '<span class="shop-reward-tag">首通「' + (rewardLv ? rewardLv.name : rk) + '」免费获得</span>';
+          var rewardName = rewardLv ? trLevel(rewardLv).name : rk;
+          rewardTag = '<span class="shop-reward-tag">' + tr('shop.rewardTag', { name: rewardName }, '首通「' + rewardName + '」免费获得') + '</span>';
           break;
         }
       }
       var stats = '<div class="shop-stats">' +
-        shopStat('力量', cue.power) + shopStat('旋转', cue.spin) + shopStat('辅助线', cue.aim) + '</div>';
-      var shapeName = ({ rod: '钓竿', pistol: '枪式', wand: '魔杖', golf: '高尔夫', dragon: '神龙' })[cue.shape] || '';
-      var shapeTag = shapeName ? '<span class="shop-shape-tag">异形 · ' + shapeName + '</span>' : '';
-      var tierMap = {
-        oak: '入门', maple: '新手', carbon: '进阶', rosewood: '进阶',
-        rod: '精选', pistol: '精选', gold: '典藏', wand: '典藏',
-        golf: '传奇', dragon: '传奇'
-      };
-      var tierLabel = tierMap[cue.id] || (cue.starsRequired ? '进阶' : '入门');
+        shopStat(tr('menu.statPower', null, '力量'), cue.power) +
+        shopStat(tr('menu.statSpin', null, '旋转'), cue.spin) +
+        shopStat(tr('menu.statAim', null, '辅助线'), cue.aim) + '</div>';
+      var shapeTag = cMeta.shapeName ? '<span class="shop-shape-tag">' + tr('shop.shapeTag', { shape: cMeta.shapeName }, '异形 · ' + cMeta.shapeName) + '</span>' : '';
       html += '<article class="shop-card ' + (equipped ? 'equipped' : '') + '" data-shape="' + (cue.shape || 'classic') + '" style="' + styleVars + '">' +
-        '<div class="shop-card-top"><span class="shop-tier">' + tierLabel + '</span>' +
-        (owned ? '<span class="shop-owned">' + (equipped ? '当前装备' : '已拥有') + '</span>' : '') + '</div>' +
+        '<div class="shop-card-top"><span class="shop-tier">' + cMeta.tier + '</span>' +
+        (owned ? '<span class="shop-owned">' + tr(equipped ? 'shop.equippedTag' : 'shop.owned', null, equipped ? '当前装备' : '已拥有') + '</span>' : '') + '</div>' +
         '<div class="shop-cue-visual">' + cueArt(cue) + '</div>' +
-        '<h3>' + cue.name + '</h3><div class="shop-en">' + cue.en + ' · ' + (cue.role || '均衡型') + '</div>' + shapeTag +
-        '<p class="shop-desc">' + cue.desc + '</p>' + rewardTag + stats +
+        '<h3>' + cMeta.name + '</h3><div class="shop-en">' + cMeta.en + ' · ' + cMeta.role + '</div>' + shapeTag +
+        '<p class="shop-desc">' + cMeta.desc + '</p>' + rewardTag + stats +
         '<div class="shop-foot">' +
-        (owned ? '<span class="shop-price">' + (cue.starsRequired ? cue.starsRequired + ' 星解锁' : '初始球杆') + '</span>' :
+        (owned ? '<span class="shop-price">' + (cue.starsRequired ? tr('shop.starsUnlock', { n: cue.starsRequired }, cue.starsRequired + ' 星解锁') : tr('shop.starterCue', null, '初始球杆')) + '</span>' :
           (starOk ? '<span class="shop-price"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5v9M9.8 9.5h3.5a1.8 1.8 0 0 1 0 3.5h-2.6a1.8 1.8 0 0 0 0 3.5h3.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' + cue.price + '</span>' :
-            '<span class="shop-requirement">需 ' + (cue.starsRequired || 0) + ' 星解锁</span>')) +
+            '<span class="shop-requirement">' + tr('shop.needStars', { n: cue.starsRequired || 0 }, '需 ' + (cue.starsRequired || 0) + ' 星解锁') + '</span>')) +
         '<button class="shop-buy ' + btnClass + '" data-cue-action="' + btnAction + '" data-cue-id="' + cue.id + '"' + (btnAction === 'none' ? ' disabled' : '') + '>' + btnText + '</button>' +
         '</div></article>';
     }
@@ -2989,11 +3480,12 @@ function bindPowerTrack() {
    * 这里按「·」分段截短，只保留前半句（完整文案仍在 hint/关卡说明里）。 */
   function shortToastText(text) {
     var t = String(text || '');
-    if (!isTouchDevice || t.length <= 30) return t;
+    var limit = isCJKLang() ? 30 : 54;
+    if (!isTouchDevice || t.length <= limit) return t;
     var parts = t.split(' · ');
     var out = parts[0];
     for (var i = 1; i < parts.length; i++) {
-      if ((out + ' · ' + parts[i]).length > 30) break;
+      if ((out + ' · ' + parts[i]).length > limit) break;
       out += ' · ' + parts[i];
     }
     if (out.length < t.length && out.indexOf('。') < 0) out += '…';
@@ -3026,10 +3518,14 @@ function bindPowerTrack() {
     if (tl) {
       if (game && game.mode === 'online' && online.active) {
         var myTurn = (data.player === online.mySeat);
-        tl.textContent = data.foul ? (myTurn ? '犯规 · 你的自由球' : '犯规 · 对手自由球') : (myTurn ? '你的回合' : '对手回合');
+        tl.textContent = data.foul
+          ? tr(myTurn ? 'hud.turnFoulYourFree' : 'hud.turnFoulOppFree', null, myTurn ? '犯规 · 你的自由球' : '犯规 · 对手自由球')
+          : tr(myTurn ? 'hud.turnYour' : 'hud.turnOpp', null, myTurn ? '你的回合' : '对手回合');
       } else {
-        tl.textContent = data.foul ? '犯规 · 自由球' :
-          (data.level ? '继续挑战' : (data.break ? '开球' : (data.isAI ? '机器人回合' : (data.name || '你的回合'))));
+        tl.textContent = data.foul ? tr('hud.turnFoulFree', null, '犯规 · 自由球') :
+          (data.level ? tr('hud.turnLevelContinue', null, '继续挑战') :
+            (data.break ? tr('hud.turnBreak', null, '开球') :
+              (data.isAI ? tr('hud.turnAiLong', null, '机器人回合') : (data.name || tr('hud.turnYour', null, '你的回合')))));
       }
     }
   }
@@ -3038,51 +3534,141 @@ function bindPowerTrack() {
     return '<button class="' + (primary ? 'btn-primary' : 'btn-ghost') + '" data-action="' + action + '">' + label + '</button>';
   }
 
+  function renderMatchResultModal(res) {
+    $('hud').classList.add('hidden');
+    hideAllScreens();
+    syncBodyState();
+    var isAI = game.mode === 'ai';
+    var isOnline = game.mode === 'online';
+    var humanWon = isOnline ? (res.winner === online.mySeat) : (res.winner === 0);
+    var lose = (isAI || isOnline) && !humanWon;
+    var modal = document.querySelector('#screen-result .modal');
+    modal.classList.toggle('result-lose', lose);
+    $('result-kicker').textContent = tr(lose ? 'result.kickerLose' : 'result.kickerWin', null, lose ? 'MATCH COMPLETE · DEFEAT' : 'MATCH COMPLETE');
+    if (isOnline) $('result-title').textContent = tr(humanWon ? 'result.onlineWinTitle' : 'result.onlineLoseTitle', null, humanWon ? '你获胜了' : '你输了');
+    else if (!isAI) $('result-title').textContent = tr('result.pvpWinTitle', { name: res.winnerName }, res.winnerName + ' 获胜');
+    else $('result-title').textContent = tr(humanWon ? 'result.aiWinTitle' : 'result.aiLoseTitle', null, humanWon ? '你赢下了这局' : '惜败一局');
+    var tail = isOnline
+      ? tr(humanWon ? 'result.onlineWinTail' : 'result.onlineLoseTail')
+      : (isAI ? tr(humanWon ? 'result.aiWinTail' : 'result.aiLoseTail') : tr('result.pvpTail'));
+    $('result-sub').textContent = (trReason(res.reason) || '') + tail;
+    $('result-stars').innerHTML = '';
+    var totalShots = (res.shots || []).reduce(function (a, b) { return a + b; }, 0);
+    var totalFouls = (res.fouls || []).reduce(function (a, b) { return a + b; }, 0);
+    var statsEl = $('result-stats');
+    statsEl.classList.remove('hidden');
+    statsEl.innerHTML =
+      '<div class="result-stat"><span>' + tr('result.statShots', null, '总杆数') + '</span><b>' + totalShots + '</b></div>' +
+      '<div class="result-stat"><span>' + tr('result.statFouls', null, '犯规') + '</span><b>' + totalFouls + '</b></div>' +
+      '<div class="result-stat"><span>' + tr('result.statTime', null, '用时') + '</span><b>' + U.formatTime(game.time) + '</b></div>';
+    var reward = $('result-reward');
+    var coins = (typeof res.coins === 'number') ? res.coins : 0;
+    if (coins !== 0) {
+      reward.classList.remove('hidden');
+      reward.querySelector('span').textContent = tr(coins > 0 ? 'result.coinsGain' : 'result.coinsLoss', null, coins > 0 ? '金币奖励' : '金币扣除');
+      $('result-coins').textContent = (coins > 0 ? '+' : '') + coins;
+      reward.classList.toggle('result-cost', coins < 0);
+    } else {
+      reward.classList.add('hidden');
+    }
+    var backLabel = tr('result.backMenu', null, '返回主菜单');
+    var rematchLabel = tr('result.rematch', null, '再来一局');
+    $('result-actions').innerHTML = (isOnline && (online.roomClosed || !online.active))
+      ? resultButton(backLabel, 'menu', true)
+      : (resultButton(rematchLabel, 'rematch', true) + resultButton(backLabel, 'menu', false));
+    showScreen('result', true);
+    refreshMenuCoins();
+  }
+
   function showMatchResult(res) {
     if (!res) return;
     if (chatOpen) closeChatPanel();
     if (resultTimer) clearTimeout(resultTimer);
     resultTimer = setTimeout(function () {
       if (game.matchResult !== res || game.phase !== 'over') return;
-      $('hud').classList.add('hidden');
-      hideAllScreens();
-      syncBodyState();
-      var isAI = game.mode === 'ai';
-      var isOnline = game.mode === 'online';
-      var humanWon = isOnline ? (res.winner === online.mySeat) : (res.winner === 0);
-      var lose = (isAI || isOnline) && !humanWon;
-      var modal = document.querySelector('#screen-result .modal');
-      modal.classList.toggle('result-lose', lose);
-      $('result-kicker').textContent = lose ? 'MATCH COMPLETE · DEFEAT' : 'MATCH COMPLETE';
-      if (isOnline) $('result-title').textContent = humanWon ? '你获胜了' : '你输了';
-      else if (!isAI) $('result-title').textContent = res.winnerName + ' 获胜';
-      else $('result-title').textContent = humanWon ? '你赢下了这局' : '惜败一局';
-      $('result-sub').textContent = (res.reason || '') + (isOnline ? (humanWon ? ' · 干得漂亮' : ' · 再来一局扳回来') : (isAI ? ' · 机器人 ' + (humanWon ? '承认了这局的差距' : '把握住了机会') : ' · 一场势均力敌的较量'));
-      $('result-stars').innerHTML = '';
-      var totalShots = (res.shots || []).reduce(function (a, b) { return a + b; }, 0);
-      var totalFouls = (res.fouls || []).reduce(function (a, b) { return a + b; }, 0);
-      var statsEl = $('result-stats');
-      statsEl.classList.remove('hidden');
-      statsEl.innerHTML =
-        '<div class="result-stat"><span>总杆数</span><b>' + totalShots + '</b></div>' +
-        '<div class="result-stat"><span>犯规</span><b>' + totalFouls + '</b></div>' +
-        '<div class="result-stat"><span>用时</span><b>' + U.formatTime(game.time) + '</b></div>';
-      var reward = $('result-reward');
-      var coins = (typeof res.coins === 'number') ? res.coins : 0;
-      if (coins !== 0) {
-        reward.classList.remove('hidden');
-        reward.querySelector('span').textContent = coins > 0 ? '金币奖励' : '金币扣除';
-        $('result-coins').textContent = (coins > 0 ? '+' : '') + coins;
-        reward.classList.toggle('result-cost', coins < 0);
-      } else {
-        reward.classList.add('hidden');
-      }
-      $('result-actions').innerHTML = (isOnline && (online.roomClosed || !online.active))
-        ? resultButton('返回主菜单', 'menu', true)
-        : (resultButton('再来一局', 'rematch', true) + resultButton('返回主菜单', 'menu', false));
-      showScreen('result', true);
-      refreshMenuCoins();
+      renderMatchResultModal(res);
     }, 480);
+  }
+
+  function renderLevelResultModal(res) {
+    $('hud').classList.add('hidden');
+    hideAllScreens();
+    syncBodyState();
+    var modal = document.querySelector('#screen-result .modal');
+    modal.classList.toggle('result-lose', !res.success);
+    $('result-kicker').textContent = tr(res.success ? 'result.levelWinKicker' : 'result.levelLoseKicker', null, res.success ? 'LEVEL CLEARED' : 'CHALLENGE FAILED');
+    $('result-title').textContent = tr(res.success ? 'result.levelWinTitle' : 'result.levelLoseTitle', null, res.success ? '关卡通过' : '挑战失败');
+    $('result-sub').textContent = res.success
+      ? tr('result.levelWinSub', { shots: res.shots, par: res.par }, '用 ' + res.shots + ' 杆清台 · 标准 ' + res.par + ' 杆')
+      : tr('result.levelLoseSub', {
+          reason: trReason(res.reason) || tr('result.levelTimeoutReason', null, '杆数用尽'),
+          rem: (game.activeObjectCount ? game.activeObjectCount() : 0)
+        });
+    var starHTML = '';
+    for (var s = 0; s < 3; s++) {
+      starHTML += '<span class="rstar ' + (s < res.stars ? 'on' : '') + '"><svg viewBox="0 0 24 24"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></span>';
+    }
+    $('result-stars').innerHTML = starHTML;
+    $('result-stats').innerHTML =
+      '<div class="result-stat"><span>' + tr('result.statUsedShots', null, '使用杆数') + '</span><b>' + res.shots + '</b></div>' +
+      '<div class="result-stat"><span>' + tr('result.statPar', null, '标准杆') + '</span><b>' + res.par + '</b></div>' +
+      '<div class="result-stat"><span>' + tr('result.statMaxShots', null, '杆数上限') + '</span><b>' + res.maxShots + '</b></div>';
+
+    var reward = $('result-reward');
+    var lcoins = (typeof res.coins === 'number') ? res.coins : 0;
+    if (lcoins !== 0) {
+      reward.classList.remove('hidden');
+      reward.querySelector('span').textContent = lcoins > 0
+        ? tr(res.firstClear ? 'result.levelFirstCoins' : 'result.levelRepeatCoins')
+        : tr('result.levelFailCoins');
+      $('result-coins').textContent = (lcoins > 0 ? '+' : '') + lcoins;
+      reward.classList.toggle('result-cost', lcoins < 0);
+    } else {
+      reward.classList.add('hidden');
+    }
+
+    var actions = '';
+    var nextLabel = tr('result.nextLevel', null, '下一关');
+    var retryLabel = tr('result.retry', null, '再来一次');
+    var menuLabel = tr('result.menuShort', null, '主菜单');
+    if (res.success) {
+      if (pendingNextLevel) actions += resultButton(nextLabel + ' <span class="arrow-badge is-dark"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>', 'next-level', true);
+      actions += resultButton(retryLabel, 'retry-level', !pendingNextLevel);
+    } else {
+      actions += resultButton(retryLabel, 'retry-level', true);
+    }
+    actions += resultButton(menuLabel, 'menu', false);
+    $('result-actions').innerHTML = actions;
+
+    var unlock = document.querySelector('.new-cue-unlock');
+    if (unlock) unlock.remove();
+    if (res.cueReward) {
+      var cueNote = document.createElement('div');
+      cueNote.className = 'new-cue-unlock';
+      cueNote.textContent = tr('result.cueRewardNote', { name: trCue(res.cueReward).name });
+      $('result-actions').parentNode.insertBefore(cueNote, $('result-actions'));
+    } else if (res.cueRewardCoins > 0) {
+      var coinNote = document.createElement('div');
+      coinNote.className = 'new-cue-unlock';
+      coinNote.textContent = tr('result.cueCompNote', { coins: res.cueRewardCoins });
+      $('result-actions').parentNode.insertBefore(coinNote, $('result-actions'));
+    }
+    if (res.success) {
+      var starsNow = game.totalStars();
+      for (var c = 0; c < C.cues.length; c++) {
+        var cue = C.cues[c];
+        if (cue.starsRequired > 0 && starsNow >= cue.starsRequired && !game.isCueOwned(cue.id)) {
+          var note = document.createElement('div');
+          note.className = 'new-cue-unlock';
+          note.textContent = tr('result.cueUnlockNote', { name: trCue(cue).name, stars: cue.starsRequired });
+          $('result-actions').parentNode.insertBefore(note, $('result-actions'));
+          break;
+        }
+      }
+    }
+
+    showScreen('result', true);
+    refreshMenuCoins();
   }
 
   function showLevelResult(res) {
@@ -3095,77 +3681,7 @@ function bindPowerTrack() {
     pendingNextLevel = (idx >= 0 && idx + 1 < levels.length) ? levels[idx + 1].id : null;
     resultTimer = setTimeout(function () {
       if (game.levelResult !== res || game.phase !== 'over') return;
-      $('hud').classList.add('hidden');
-      hideAllScreens();
-      syncBodyState();
-      var modal = document.querySelector('#screen-result .modal');
-      modal.classList.toggle('result-lose', !res.success);
-      $('result-kicker').textContent = res.success ? 'LEVEL CLEARED' : 'CHALLENGE FAILED';
-      $('result-title').textContent = res.success ? '关卡通过' : '挑战失败';
-      $('result-sub').textContent = res.success ?
-        '用 ' + res.shots + ' 杆清台 · 标准 ' + res.par + ' 杆' :
-        (res.reason || '杆数用尽') + ' · 还剩 ' + (game.activeObjectCount ? game.activeObjectCount() : 0) + ' 颗目标球';
-      var starHTML = '';
-      for (var s = 0; s < 3; s++) {
-        starHTML += '<span class="rstar ' + (s < res.stars ? 'on' : '') + '"><svg viewBox="0 0 24 24"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9L12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></span>';
-      }
-      $('result-stars').innerHTML = starHTML;
-      $('result-stats').innerHTML =
-        '<div class="result-stat"><span>使用杆数</span><b>' + res.shots + '</b></div>' +
-        '<div class="result-stat"><span>标准杆</span><b>' + res.par + '</b></div>' +
-        '<div class="result-stat"><span>杆数上限</span><b>' + res.maxShots + '</b></div>';
-
-      var reward = $('result-reward');
-      var lcoins = (typeof res.coins === 'number') ? res.coins : 0;
-      if (lcoins !== 0) {
-        reward.classList.remove('hidden');
-        reward.querySelector('span').textContent = lcoins > 0 ?
-          (res.firstClear ? '首次通关奖励' : '通关金币') : '挑战失败扣除';
-        $('result-coins').textContent = (lcoins > 0 ? '+' : '') + lcoins;
-        reward.classList.toggle('result-cost', lcoins < 0);
-      } else {
-        reward.classList.add('hidden');
-      }
-
-      var actions = '';
-      if (res.success) {
-        if (pendingNextLevel) actions += resultButton('下一关 <span class="arrow-badge is-dark"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>', 'next-level', true);
-        actions += resultButton('再来一次', 'retry-level', !pendingNextLevel);
-      } else {
-        actions += resultButton('再来一次', 'retry-level', true);
-      }
-      actions += resultButton('主菜单', 'menu', false);
-      $('result-actions').innerHTML = actions;
-
-      var unlock = document.querySelector('.new-cue-unlock');
-      if (unlock) unlock.remove();
-      if (res.cueReward) {
-        var cueNote = document.createElement('div');
-        cueNote.className = 'new-cue-unlock';
-        cueNote.textContent = '关卡奖励球杆 · ' + res.cueReward.name + ' 已加入球杆库';
-        $('result-actions').parentNode.insertBefore(cueNote, $('result-actions'));
-      } else if (res.cueRewardCoins > 0) {
-        var coinNote = document.createElement('div');
-        coinNote.className = 'new-cue-unlock';
-        coinNote.textContent = '已拥有该奖励球杆 · 返还 ' + res.cueRewardCoins + ' 金币';
-        $('result-actions').parentNode.insertBefore(coinNote, $('result-actions'));
-      }
-      if (res.success) {
-        var starsNow = game.totalStars();
-        for (var c = 0; c < C.cues.length; c++) {
-          var cue = C.cues[c];
-          if (cue.starsRequired > 0 && starsNow >= cue.starsRequired && !game.isCueOwned(cue.id)) {
-            var note = document.createElement('div');
-            note.className = 'new-cue-unlock';
-            note.textContent = '商店已解锁新球杆 · ' + cue.name + '（' + cue.starsRequired + ' 星）';
-            $('result-actions').parentNode.insertBefore(note, $('result-actions'));
-            break;
-          }
-        }
-      }
-
-      showScreen('result', true);
-      refreshMenuCoins();
+      renderLevelResultModal(res);
       if (res.success) {
         var starEls = document.querySelectorAll('#result-stars .rstar');
         for (var i2 = 0; i2 < starEls.length; i2++) {
@@ -3202,7 +3718,7 @@ function bindPowerTrack() {
         save.settings.chatMuted = !save.settings.chatMuted;
         persistSave(save);
         syncChatMuteUI();
-        showToast({ text: save.settings.chatMuted ? '已屏蔽对方消息与动效' : '已开启对方互动显示', type: 'info' });
+        showToast({ text: tr(save.settings.chatMuted ? 'chat.mutedToast' : 'chat.unmutedToast', null, save.settings.chatMuted ? '已屏蔽对方消息与动效' : '已开启对方互动显示'), type: 'info' });
       });
     });
 
@@ -3266,7 +3782,7 @@ function bindPowerTrack() {
       var trimmed = Array.from(clean).slice(0, 40).join('');
       var now = Date.now();
       if (now - chatLastSendAt < 1200) {
-        showToast({ text: '发言太快，请稍候', type: 'info' });
+        showToast({ text: tr('chat.tooFast', null, '发言太快，请稍候'), type: 'info' });
         return;
       }
       if (!online.active || !Pool.Net || !Pool.Net.sendChat) return;
@@ -3289,7 +3805,7 @@ function bindPowerTrack() {
     if (btn) {
       btn.classList.toggle('is-muted', muted);
       btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-      btn.textContent = muted ? '已屏蔽对方' : '屏蔽对方: 关';
+      btn.textContent = tr(muted ? 'chat.muteOn' : 'chat.muteOff', null, muted ? '已屏蔽对方' : '屏蔽对方: 关');
     }
   }
 
@@ -3341,15 +3857,17 @@ function bindPowerTrack() {
     var coinsEl = $('chat-coins');
     if (coinsEl && save) coinsEl.textContent = String(save.coins || 0);
     var emotes = C.emotes || [];
+    var kindThrowLabel = tr('chat.kindThrow', null, '飞');
     var html = '';
     for (var i = 0; i < emotes.length; i++) {
       var em = emotes[i];
+      var eMeta = trEmote(em);
       var unlocked = game ? game.isEmoteUnlocked(em.id) : (em.price === 0);
-      html += '<button type="button" class="chat-emote-btn' + (unlocked ? '' : ' is-locked') + '" data-emote-id="' + em.id + '" title="' + em.name + '（' + em.caption + '）">' +
-        (em.kind === 'throw' ? '<span class="chat-emote-kind">飞</span>' : '') +
+      html += '<button type="button" class="chat-emote-btn' + (unlocked ? '' : ' is-locked') + '" data-emote-id="' + em.id + '" title="' + eMeta.name + ' (' + eMeta.caption + ')">' +
+        (em.kind === 'throw' ? '<span class="chat-emote-kind">' + kindThrowLabel + '</span>' : '') +
         (unlocked ? '' : '<span class="chat-emote-lock" aria-hidden="true">🔒</span>') +
         '<span class="chat-emote-ico">' + em.icon + '</span>' +
-        '<span class="chat-emote-name">' + (unlocked ? em.name : ('💰' + em.price)) + '</span>' +
+        '<span class="chat-emote-name">' + (unlocked ? eMeta.name : ('💰' + em.price)) + '</span>' +
         '</button>';
     }
     grid.innerHTML = html;
@@ -3361,9 +3879,10 @@ function bindPowerTrack() {
     chatPendingUnlockId = em.id;
     var coins = (save && save.coins) || 0;
     var enough = coins >= em.price;
+    var eMeta = trEmote(em);
     txt.textContent = enough
-      ? ('「' + em.name + '」需 ' + em.price + ' 金币')
-      : ('「' + em.name + '」差 ' + (em.price - coins) + ' 金币');
+      ? tr('chat.unlockEnough', { name: eMeta.name, price: em.price }, '「' + em.name + '」需 ' + em.price + ' 金币')
+      : tr('chat.unlockShort', { name: eMeta.name, diff: em.price - coins }, '「' + em.name + '」差 ' + (em.price - coins) + ' 金币');
     btn.disabled = !enough;
     bar.hidden = false;
   }
@@ -3379,13 +3898,13 @@ function bindPowerTrack() {
     var now = Date.now();
     if (em.kind === 'throw') {
       if (now - chatLastThrowAt < 2400) {
-        showToast({ text: '互动道具冷却中，请稍候', type: 'info' });
+        showToast({ text: tr('chat.throwCooldown', null, '互动道具冷却中，请稍候'), type: 'info' });
         return;
       }
       chatLastThrowAt = now;
     } else {
       if (now - chatLastSendAt < 1200) {
-        showToast({ text: '发送太快，请稍候', type: 'info' });
+        showToast({ text: tr('chat.tooFast', null, '发送太快，请稍候'), type: 'info' });
         return;
       }
       chatLastSendAt = now;
@@ -3402,20 +3921,28 @@ function bindPowerTrack() {
     if (!chatHistory.length) {
       var empty = document.createElement('div');
       empty.className = 'chat-history-empty';
-      empty.textContent = '暂无互动记录，发个表情或短句打招呼吧';
+      empty.textContent = tr('chat.emptyHistory', null, '暂无互动记录，发个表情或短句打招呼吧');
       box.appendChild(empty);
       return;
     }
     var list = chatHistory.slice(-8);
+    var whoMe = tr('chat.whoMe', null, '我:');
+    var whoOpp = tr('chat.whoOpp', null, '对手:');
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
       var row = document.createElement('div');
       row.className = 'chat-hist-item' + (item.isSelf ? '' : ' is-opp');
       var who = document.createElement('span');
       who.className = 'chat-hist-who';
-      who.textContent = item.isSelf ? '我:' : '对手:';
+      who.textContent = item.isSelf ? whoMe : whoOpp;
       var body = document.createElement('span');
-      body.textContent = item.text;
+      if (item.emoteId) {
+        var em = findEmote(item.emoteId);
+        var eMeta = em ? trEmote(em) : null;
+        body.textContent = (item.icon || (em ? em.icon : '')) + ' ' + (eMeta ? eMeta.caption : item.text);
+      } else {
+        body.textContent = item.text;
+      }
       row.appendChild(who);
       row.appendChild(body);
       box.appendChild(row);
@@ -3653,11 +4180,12 @@ function bindPowerTrack() {
     if (m.kind === 'emote') {
       var em = findEmote(m.id);
       if (!em) return;
-      chatHistory.push({ isSelf: isSelf, text: em.icon + ' ' + em.caption });
+      var eMeta = trEmote(em);
+      chatHistory.push({ isSelf: isSelf, emoteId: m.id, icon: em.icon, text: em.icon + ' ' + eMeta.caption });
       if (chatHistory.length > 12) chatHistory.shift();
       if (chatOpen) renderChatHistory();
       else if (!isSelf) { chatUnread = true; updateChatUnreadUI(); }
-      showAvatarBubble(cardIdx, em.icon, em.caption, em.id, em.kind === 'throw' ? 2400 : 3000);
+      showAvatarBubble(cardIdx, em.icon, eMeta.caption, em.id, em.kind === 'throw' ? 2400 : 3000);
       if (em.kind === 'throw') {
         playThrowFx(cardIdx, 1 - cardIdx, em);
       } else if (audio && audio.chatPop) {

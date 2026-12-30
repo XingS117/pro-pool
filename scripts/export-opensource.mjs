@@ -17,7 +17,7 @@ const files = [
   'docs/CREDITS.md', 'docs/DEPLOY.md', 'docs/ghost-ball-preview.png',
   ...nodeTests, ...pyTests, ...fixtures
 ];
-for (const dir of ['css', 'js', 'docs/screenshots', 'docs/assets']) {
+for (const dir of ['css', 'js', 'js/vendor', 'docs/screenshots', 'docs/assets']) {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     if (e.isFile() && /\.(?:js|css|gif|png|jpe?g|webp)$/i.test(e.name)) files.push(path.join(dir, e.name));
   }

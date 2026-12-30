@@ -45,7 +45,10 @@ kbd {
 .hidden { display: none !important; }
 
 #app { position: fixed; top:0;right:0;bottom:0;left:0;inset:0; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
-#game-canvas { position: absolute; top:0;right:0;bottom:0;left:0;inset:0; width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
+#game-canvas { position: absolute; top:0;right:0;bottom:0;left:0;inset:0; width: 100%; height: 100%; display: block; cursor: default; touch-action: none; z-index: 1; }
+#gl-canvas { position: absolute; top:0;right:0;bottom:0;left:0;inset:0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 0; opacity: 0; transition: opacity .18s ease; }
+body.render-3d #gl-canvas { opacity: 1; }
+body.render-3d #game-canvas { background: transparent !important; }
 .canvas-shade {
   position: absolute; top:0;right:0;bottom:0;left:0;inset:0; pointer-events: none; z-index: 2;
   background:
@@ -203,7 +206,7 @@ kbd {
 .score-vs em { font-style: normal; font-size: 9px; letter-spacing: 1.6px; color: var(--dim); white-space: nowrap; }
 
 .hud-level {
-  position: absolute; top: 92px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 92px; left: var(--table-cx, 50%); transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 7px 15px;
   border-radius: 99px; background: rgba(8,13,10,0.7); backdrop-filter: blur(10px);
   border: 1px solid rgba(230,214,180,0.1);
@@ -352,7 +355,7 @@ kbd {
 .spin-hint { text-align: center; margin-top: 4px; font-size: 8px; letter-spacing: 1px; color: var(--dim); }
 
 .hint-bar {
-  position: absolute; bottom: 108px; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 108px; left: var(--table-cx, 50%); transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px;
   padding: 7px 14px; border-radius: 99px; background: rgba(7,11,8,0.54);
   border: 1px solid rgba(230,214,180,0.08); backdrop-filter: blur(8px);
@@ -360,7 +363,7 @@ kbd {
 }
 .hint-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px var(--gold); }
 .toast {
-  position: absolute; top: 24%; left: 50%; transform: translate(-50%, -8px);
+  position: absolute; top: 24%; left: var(--table-cx, 50%); transform: translate(-50%, -8px);
   padding: 10px 22px; border-radius: 8px;
   background: rgba(8,12,9,0.88); border: 1px solid rgba(230,214,180,0.2);
   font-size: 12px; letter-spacing: 1.5px; color: var(--cream);
@@ -371,7 +374,7 @@ kbd {
 .toast.foul { border-color: rgba(204,100,85,0.55); color: #f0b0a6; }
 .toast.good { border-color: rgba(200,164,95,0.55); color: var(--gold-2); }
 .turn-flash {
-  position: absolute; top: 43%; left: 50%; transform: translate(-50%, -50%) scale(0.96);
+  position: absolute; top: 43%; left: var(--table-cx, 50%); transform: translate(-50%, -50%) scale(0.96);
   font-family: var(--serif); font-size: clamp(30px, 4.4vw, 62px); letter-spacing: 0.14em;
   color: rgba(244,232,203,0.95); text-shadow: 0 8px 40px rgba(0,0,0,0.8), 0 0 60px rgba(200,164,95,0.18);
   opacity: 0; pointer-events: none; transition: all .5s cubic-bezier(.2,.7,.3,1); white-space: nowrap;
@@ -712,7 +715,7 @@ kbd {
 }
 .level-lock svg { width: 20px; height: 20px; color: var(--gold); opacity: .7; }
 .level-card.best::before {
-  content: "已通关"; position: absolute; right: 14px; top: 14px; font-size: 8px; letter-spacing: 1.4px; color: var(--green-soft);
+  content: attr(data-cleared-label); position: absolute; right: 14px; top: 14px; font-size: 8px; letter-spacing: 1.4px; color: var(--green-soft);
 }
 
 .shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
@@ -1103,7 +1106,7 @@ body{font-family:var(--font);font-feature-settings:"tnum" 1,"kern" 1}
 #power-value,.wallet-item strong,.shop-stat b,.showcase-stats b,.hud-coins b{font-variant-numeric:tabular-nums}
 .toast{font-size:12px;letter-spacing:0}
 .back-btn{width:auto;min-width:78px;height:42px;flex:0 0 auto;padding:0 15px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:600;color:rgba(245,240,228,0.94);border:1px solid rgba(230,214,180,0.34);background:linear-gradient(135deg,rgba(22,33,25,0.90),rgba(11,17,13,0.92));box-shadow:0 4px 14px rgba(0,0,0,0.35),inset 0 1px 0 rgba(255,245,220,0.08)}
-.back-btn::after{content:"返回"}
+.back-btn::after{content:attr(data-back-label)}
 .back-btn:hover{transform:translateY(-1px);color:#f6dc9c;border-color:rgba(232,196,120,0.72);background:linear-gradient(135deg,rgba(34,48,37,0.95),rgba(16,24,18,0.95))}
 .page-screen{padding:26px clamp(22px,4vw,64px) 54px}
 .page-head{max-width:1280px;gap:16px;padding-bottom:14px}
@@ -1345,7 +1348,7 @@ body.ingame #btn-touch-shoot{min-width:0}
   .spin-presets button.spin-wide-right{grid-column:4/7}
   /* 关卡提示是一整句长文案，必须换行居中，否则会横着冲出屏幕 */
   .toast{top:calc(max(4px,env(safe-area-inset-top)) + 86px);font-size:11.5px;
-    max-width:min(88vw,336px);white-space:normal;line-height:1.45;text-align:center;
+    max-width:min(calc(var(--table-w, 88vw) - 16px), 336px);white-space:normal;line-height:1.45;text-align:center;
     padding:8px 14px;letter-spacing:.2px}
   .turn-flash{font-size:clamp(20px,7vw,32px);width:80vw;white-space:normal;text-align:center}
 }
@@ -1857,7 +1860,7 @@ body.ingame .ball-strip{gap:5px}
 /* v13 desktop top bar: controls at outer edges, matchup compressed to center */
 @media (min-width:981px) and (orientation:landscape){
   body.ingame .hud-top{padding:0 8px;gap:4px}
-  body.ingame .scoreboard{flex:0 1 760px;width:auto;justify-content:center;gap:12px;margin:0 auto}
+  body.ingame .scoreboard{flex:0 1 820px;width:auto;max-width:calc(100vw - 340px);justify-content:center;gap:12px;margin:0 auto}
   body.ingame .hud-tools{position:absolute;top:7px;left:8px;right:8px;width:auto!important;justify-content:space-between;pointer-events:none;margin:0}
   body.ingame .hud-tools .icon-btn{pointer-events:auto}
   body.ingame .hud-tools .icon-btn:nth-child(1){order:1}
@@ -1999,7 +2002,7 @@ body.ingame.mode-pvp .player-card.is-idle{border-radius:11px}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 
 /* -------- 每杆倒计时 -------- */
-.turn-timer{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:baseline;gap:5px;padding:6px 16px;border-radius:20px;background:rgba(10,16,12,.85);border:1px solid rgba(200,164,95,.28);backdrop-filter:blur(6px);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.turn-timer{position:fixed;top:78px;left:var(--table-cx,50%);transform:translateX(-50%);z-index:40;display:flex;align-items:baseline;gap:5px;padding:6px 16px;border-radius:20px;background:rgba(10,16,12,.85);border:1px solid rgba(200,164,95,.28);backdrop-filter:blur(6px);box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .turn-timer[hidden]{display:none}
 .turn-timer-label{font-size:11px;color:var(--muted);letter-spacing:1px}
 .turn-timer b{font-family:var(--serif);font-size:20px;color:var(--cream);font-variant-numeric:tabular-nums;min-width:22px;text-align:center}
@@ -3387,7 +3390,7 @@ body.ingame.mode-pvp .player-card.is-idle .ball-strip {
 
 .break-foul-bar {
   position: fixed;
-  left: 50%;
+  left: var(--table-cx, 50%);
   top: 78px;
   transform: translateX(-50%);
   z-index: 36;
@@ -3563,4 +3566,366 @@ body.ingame.mode-pvp .player-card.is-idle .ball-strip {
 #screen-shop-confirm #btn-shop-confirm-cancel { color: rgba(245,240,228,0.86); }
 @media (max-width: 389px) {
   #screen-shop-confirm .modal { padding: 22px 16px 16px; }
+}
+
+/* ============================== 暂停菜单 3D / 视角直选组 ============================== */
+#screen-pause .pause-setting-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(230, 214, 180, 0.14);
+}
+#screen-pause .pause-setting-row[hidden] { display: none !important; }
+#screen-pause .pause-setting-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(230, 214, 180, 0.78);
+  white-space: nowrap;
+  padding-left: 2px;
+}
+#screen-pause .pause-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#screen-pause .modal-actions .pause-segmented .pause-seg-btn {
+  width: 100%;
+  min-height: 36px !important;
+  padding: 6px 8px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.4px !important;
+  border-radius: 8px;
+  border: 1px solid rgba(230, 214, 180, 0.18);
+  background: rgba(12, 18, 14, 0.72);
+  color: rgba(242, 237, 226, 0.78);
+  transition: all .16s ease;
+}
+#screen-pause .modal-actions .pause-segmented .pause-seg-btn:hover:not(:disabled) {
+  border-color: rgba(230, 214, 180, 0.42);
+  color: #fff;
+}
+#screen-pause .modal-actions .pause-segmented .pause-seg-btn.is-active {
+  background: linear-gradient(135deg, #ddc183, #b98f47);
+  border-color: rgba(255, 232, 175, 0.72);
+  color: #181209;
+  font-weight: 700 !important;
+  box-shadow: 0 4px 14px rgba(185, 143, 71, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+#screen-pause .modal-actions .pause-segmented .pause-seg-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+#screen-pause .pause-perf-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(242, 206, 128, 0.9);
+  background: rgba(200, 164, 95, 0.08);
+  border: 1px solid rgba(200, 164, 95, 0.24);
+  text-align: center;
+}
+#screen-pause .pause-perf-note[hidden] { display: none !important; }
+@media (max-width: 640px), (max-height: 760px) {
+  #screen-pause .modal {
+    padding: 20px 16px 16px;
+    overflow-y: auto;
+  }
+  #screen-pause .modal h2 { margin: 5px 0 4px; font-size: 24px; }
+  #screen-pause .modal-sub { margin: 0 0 8px; font-size: 12.5px !important; line-height: 1.4 !important; }
+  #screen-pause .pause-notice { margin: 0 0 12px; font-size: 12px !important; line-height: 1.4 !important; }
+  #screen-pause .modal-actions { margin-top: 10px; gap: 8px; }
+  #screen-pause .pause-setting-row { padding: 5px 8px; gap: 8px; }
+  #screen-pause .modal-actions .pause-segmented .pause-seg-btn { min-height: 34px !important; font-size: 12.5px !important; }
+  #screen-pause .btn-primary, #screen-pause .btn-ghost { min-height: 42px; padding-top: 10px; padding-bottom: 10px; }
+}
+
+/* ============================== 手机端「选择对手强度」单屏适配 ============================== */
+#screen-difficulty .difficulty-card em {
+  padding-right: 8px;
+}
+@media (max-width: 640px), (max-height: 760px) {
+  #screen-difficulty .modal {
+    padding: 20px 16px 16px;
+    overflow-y: auto;
+  }
+  #screen-difficulty .modal h2 {
+    margin: 6px 0 4px;
+    font-size: clamp(22px, 5.8vw, 27px);
+  }
+  #screen-difficulty .modal-sub {
+    margin: 0 0 12px;
+    font-size: clamp(11.5px, 3.2vw, 13px) !important;
+    line-height: 1.4 !important;
+  }
+  #screen-difficulty .difficulty-list {
+    gap: 7px;
+  }
+  #screen-difficulty .difficulty-card {
+    padding: 9px 13px;
+    gap: 2px;
+  }
+  #screen-difficulty .difficulty-badge {
+    top: 9px;
+    right: 12px;
+  }
+  #screen-difficulty .difficulty-card strong {
+    font-size: 13.5px;
+  }
+  #screen-difficulty .difficulty-card em {
+    padding-right: 0;
+    font-size: 12.5px !important;
+    line-height: 1.38 !important;
+  }
+  #screen-difficulty .difficulty-bars {
+    margin-top: 3px;
+  }
+  #screen-difficulty .modal-actions {
+    margin-top: 12px;
+  }
+  #screen-difficulty .btn-primary,
+  #screen-difficulty .btn-ghost {
+    min-height: 42px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+
+/* ============================== 多语言支持与语言选择器 ============================== */
+html[lang="zh-TW"] {
+  --font: "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Segoe UI", sans-serif;
+}
+html[lang="ja"] {
+  --font: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Segoe UI", sans-serif;
+}
+html[lang="ko"] {
+  --font: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
+}
+html[lang="en"],
+html[lang="es"] {
+  --font: "Segoe UI Variable Text", "Inter", "SF Pro Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* 主菜单右上角 & 暂停弹窗右上角语言按钮 */
+.lang-pill {
+  position: absolute;
+  top: 20px;
+  right: 26px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 214, 180, 0.34);
+  background: linear-gradient(135deg, rgba(22, 33, 25, 0.88), rgba(10, 16, 12, 0.90));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 245, 220, 0.08);
+  color: rgba(245, 240, 228, 0.94);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  backdrop-filter: blur(10px);
+  transition: transform .16s ease, border-color .16s ease, background .16s ease, color .16s ease;
+}
+.lang-pill:hover {
+  transform: translateY(-1px);
+  color: #f6dc9c;
+  border-color: rgba(232, 196, 120, 0.72);
+  background: linear-gradient(135deg, rgba(34, 48, 37, 0.95), rgba(16, 24, 18, 0.95));
+}
+.lang-pill:active,
+.lang-pill.is-touch-active {
+  transform: scale(0.96);
+}
+.lang-pill .ico { width: 15px; height: 15px; color: var(--gold-2); }
+.lang-pill-caret { font-size: 10px; opacity: 0.72; margin-left: 1px; }
+
+.pause-lang-pill {
+  top: 14px;
+  right: 14px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .lang-pill:not(.pause-lang-pill) {
+    top: 10px;
+    right: 12px;
+    height: 31px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+/* 语言选择弹窗 */
+#screen-lang .modal {
+  width: min(480px, calc(100vw - 28px));
+  padding: 28px 24px 22px;
+  text-align: center;
+}
+#screen-lang .modal h2 {
+  font-size: clamp(22px, 5vw, 27px);
+  margin: 8px 0 4px;
+}
+#screen-lang .modal-sub {
+  margin: 0 0 16px;
+  font-size: 13px !important;
+}
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.lang-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(230, 214, 180, 0.14);
+  transition: all .16s ease;
+}
+.lang-option:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(230, 214, 180, 0.34);
+}
+.lang-option.is-active {
+  border-color: rgba(232, 196, 120, 0.72);
+  background: linear-gradient(135deg, rgba(200, 164, 95, 0.18), rgba(200, 164, 95, 0.04));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.lang-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+.lang-option strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cream);
+}
+.lang-option.is-active strong {
+  color: #ffe39a;
+}
+.lang-option-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--dim);
+  border: 1px solid rgba(230, 214, 180, 0.16);
+}
+.lang-option.is-active .lang-option-badge {
+  color: #1a140a;
+  background: linear-gradient(135deg, #ddc183, #b98f47);
+  border-color: transparent;
+}
+.lang-option-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+@media (max-width: 420px) {
+  .lang-grid { grid-template-columns: 1fr 1fr; gap: 7px; }
+  .lang-option { padding: 10px 11px; }
+  .lang-option strong { font-size: 14px; }
+}
+
+/* 非中文语种下的空间微调：避免英/日/韩/西长词换行或截断 */
+html:not([lang^="zh"]) .showcase-stats > div {
+  grid-template-columns: 62px 32px 1fr !important;
+}
+html:not([lang^="zh"]) body.ingame .touch-shoot-copy strong {
+  width: auto;
+  max-width: 100%;
+  font-size: 9.5px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+html:not([lang^="zh"]) .menu-sub-actions button {
+  font-size: 13.5px !important;
+  padding: 9px 6px !important;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  html:not([lang^="zh"]) .menu-sub-actions button {
+    font-size: 12px !important;
+    padding: 8px 3px !important;
+    gap: 4px !important;
+  }
+  html:not([lang^="zh"]) .menu-btn-copy em {
+    font-size: 11px !important;
+  }
+}
+html:not([lang^="zh"]) .spin-presets button {
+  font-size: 11px !important;
+  letter-spacing: -0.02em !important;
+}
+@media (max-width: 1024px) {
+  html:not([lang^="zh"]) body.touch-device .spin-presets button {
+    font-size: 10.5px !important;
+  }
+}
+html:not([lang^="zh"]) #screen-pause .pause-setting-label {
+  font-size: 12.5px;
+}
+html:not([lang^="zh"]) #screen-pause .modal-actions .pause-segmented .pause-seg-btn {
+  font-size: 12px !important;
+  padding: 6px 4px !important;
+}
+html:not([lang^="zh"]) body.ingame .hud-side-right .power-hint {
+  max-width: 48px !important;
+}
+@media (min-width: 900px) {
+  html:not([lang^="zh"]) body.ingame .hud-side-right .power-hint {
+    max-width: 74px !important;
+  }
+  html:not([lang^="zh"]) body.ingame .scoreboard .player-card {
+    flex: 0 1 350px;
+    max-width: 350px;
+  }
+  html:not([lang^="zh"]) body.ingame .scoreboard .player-meta,
+  html:not([lang^="zh"]) body.ingame .scoreboard .player-name,
+  html:not([lang^="zh"]) body.ingame .scoreboard .player-group {
+    max-width: 148px;
+  }
+  /* 中文桌面端计分牌同样留足宽度，完整显示「机器人 · 职业陪练 / 黑八高手」等 AI 档位名 */
+  html[lang^="zh"] body.ingame .scoreboard .player-card {
+    flex: 0 1 350px;
+    max-width: 350px;
+  }
+  html[lang^="zh"] body.ingame .scoreboard .player-meta,
+  html[lang^="zh"] body.ingame .scoreboard .player-name,
+  html[lang^="zh"] body.ingame .scoreboard .player-group {
+    max-width: 120px;
+  }
+}
+html:not([lang^="zh"]) .break-foul-msg {
+  font-size: 11.5px;
+}
+@media (max-width: 520px) {
+  html:not([lang^="zh"]) .break-foul-bar {
+    gap: 5px;
+    padding: 6px 9px;
+    max-width: calc(100vw - 16px);
+  }
+  html:not([lang^="zh"]) .break-foul-bar button {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
 }

@@ -34,13 +34,16 @@ const OUT_DIR = path.join(ROOT, 'dist');
 const OUT_HTML = path.join(OUT_DIR, 'pro-pool.html');
 
 const APP_NAME = '一杆入袋 · PRO POOL';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 
 /** 契约要求的经典 script 加载顺序（docs/CONTRACT.md）。 */
 const EXPECTED_MODULE_ORDER = [
   'js/cue_assets.js',
   'js/config.js',
+  'js/i18n.js',
   'js/physics.js',
+  'js/vendor/three.pool.min.js',
+  'js/renderer3d.js',
   'js/renderer.js',
   'js/audio.js',
   'js/ai.js',

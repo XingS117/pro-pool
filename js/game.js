@@ -21,6 +21,24 @@
     hard: '黑八高手',
     legend: '传奇球圣'
   };
+  function tr(key, params, fallback) {
+    return (Pool.I18n && Pool.I18n.t) ? Pool.I18n.t(key, params, fallback) : (fallback || key);
+  }
+  function aiTierName(diff) {
+    return tr('diff.' + diff + '.name', null, AI_NAMES[diff] || diff);
+  }
+  function trCueName(cue) {
+    if (!cue) return '';
+    return (Pool.I18n && Pool.I18n.cue) ? Pool.I18n.cue(cue).name : cue.name;
+  }
+  function trEmoteName(em) {
+    if (!em) return '';
+    return (Pool.I18n && Pool.I18n.emote) ? Pool.I18n.emote(em).name : em.name;
+  }
+  function trLevelTip(lv) {
+    if (!lv) return '';
+    return (Pool.I18n && Pool.I18n.level) ? Pool.I18n.level(lv).tip : (lv.tip || '');
+  }
   /* 金币经济默认值：CONFIG.economy 缺失/不完整时回退（保证单测可独立运行）。
    * 一切金币变动都只用于游戏内购买球杆，不接任何支付/广告。 */
   var DEFAULT_ECONOMY = {
@@ -192,8 +210,11 @@
     var res = this.canBuyCue(id);
     if (!res.ok) {
       this.emit('toast', {
-        text: res.reason === 'stars' ? '需要 ' + res.need + ' 颗星才能解锁这支球杆' :
-          res.reason === 'coins' ? '金币不足，还差 ' + (res.need - this.save.coins) : '已经拥有这支球杆',
+        text: res.reason === 'stars'
+          ? tr('game.buyNeedStars', { n: res.need }, '需要 ' + res.need + ' 颗星才能解锁这支球杆')
+          : res.reason === 'coins'
+            ? tr('game.buyNeedCoins', { n: res.need - this.save.coins }, '金币不足，还差 ' + (res.need - this.save.coins))
+            : tr('game.buyCueOwned', null, '已经拥有这支球杆'),
         type: 'foul'
       });
       return false;
@@ -206,7 +227,7 @@
     this.persist(this.save);
     this.emit('save', this.save);
     this.emit('cue', this.getState());
-    this.emit('toast', { text: '已购入并装备 · ' + cue.name, type: 'good' });
+    this.emit('toast', { text: tr('game.buyCueDone', { name: trCueName(cue) }, '已购入并装备 · ' + cue.name), type: 'good' });
     if (this.audio) this.audio.star();
     return true;
   };
@@ -220,7 +241,7 @@
     this.persist(this.save);
     this.emit('save', this.save);
     this.emit('cue', this.getState());
-    this.emit('toast', { text: '已装备 · ' + cue.name, type: 'good' });
+    this.emit('toast', { text: tr('game.equipCueDone', { name: trCueName(cue) }, '已装备 · ' + cue.name), type: 'good' });
     if (this.audio) this.audio.ui();
     return true;
   };
@@ -253,8 +274,8 @@
     if (!res.ok) {
       this.emit('toast', {
         text: res.reason === 'coins'
-          ? '金币不足，还差 ' + (res.need - finiteNumber(this.save && this.save.coins, 0)) + ' 金币'
-          : '已解锁该互动表情',
+          ? tr('game.buyEmoteNeedCoins', { n: res.need - finiteNumber(this.save && this.save.coins, 0) }, '金币不足，还差 ' + (res.need - finiteNumber(this.save && this.save.coins, 0)) + ' 金币')
+          : tr('game.buyEmoteOwned', null, '已解锁该互动表情'),
         type: 'foul'
       });
       return false;
@@ -265,7 +286,7 @@
     if (this.save.unlockedEmotes.indexOf(id) < 0) this.save.unlockedEmotes.push(id);
     this.persist(this.save);
     this.emit('save', this.save);
-    this.emit('toast', { text: '已解锁互动表情 · ' + em.name, type: 'good' });
+    this.emit('toast', { text: tr('game.buyEmoteDone', { name: trEmoteName(em) }, '已解锁互动表情 · ' + em.name), type: 'good' });
     if (this.audio && this.audio.emoteHit) this.audio.emoteHit('flower');
     return true;
   };
@@ -394,13 +415,13 @@
 
     if (mode === 'pvp' || mode === 'online') {
       this.players = [
-        { name: mode === 'online' ? '你' : '玩家 1', short: mode === 'online' ? '你' : 'P1', group: null, isAI: false, color: '#e8cd8e' },
-        { name: mode === 'online' ? '对手' : '玩家 2', short: mode === 'online' ? '对手' : 'P2', group: null, isAI: false, color: '#9fc7ae' }
+        { name: mode === 'online' ? tr('common.you', null, '你') : tr('common.p1', null, '玩家 1'), short: mode === 'online' ? tr('common.you', null, '你') : tr('common.p1Short', null, 'P1'), group: null, isAI: false, color: '#e8cd8e' },
+        { name: mode === 'online' ? tr('common.opp', null, '对手') : tr('common.p2', null, '玩家 2'), short: mode === 'online' ? tr('common.opp', null, '对手') : tr('common.p2Short', null, 'P2'), group: null, isAI: false, color: '#9fc7ae' }
       ];
     } else {
       this.players = [
-        { name: '你', short: '你', group: null, isAI: false, color: '#e8cd8e' },
-        { name: '机器人 · ' + AI_NAMES[this.difficulty], short: 'AI', group: null, isAI: true, color: '#c98a7a' }
+        { name: tr('common.you', null, '你'), short: tr('common.you', null, '你'), group: null, isAI: false, color: '#e8cd8e' },
+        { name: tr('common.aiName', { tier: aiTierName(this.difficulty) }, '机器人 · ' + AI_NAMES[this.difficulty]), short: tr('common.aiShort', null, 'AI'), group: null, isAI: true, color: '#c98a7a' }
       ];
     }
     this.activePlayer = 0;
@@ -413,7 +434,7 @@
     this.emit('started', this.getState());
     this.emit('hud', this.getState());
     this.emit('turn', { player: 0, name: this.players[0].name, isAI: false, break: true });
-    this.emit('toast', { text: '开球 · 瞄准后蓄力出杆', type: 'good' });
+    this.emit('toast', { text: tr('game.breakStart', null, '开球 · 瞄准后蓄力出杆'), type: 'good' });
   };
 
   Game.prototype.startLevel = function (levelId) {
@@ -421,7 +442,7 @@
     var levels = Pool.LEVELS || [];
     for (var i = 0; i < levels.length; i++) if (levels[i].id === levelId) level = levels[i];
     if (!level) {
-      this.emit('toast', { text: '未找到该关卡', type: 'foul' });
+      this.emit('toast', { text: tr('levels.notFound', null, '未找到该关卡'), type: 'foul' });
       return false;
     }
     this.mode = 'level';
@@ -452,7 +473,7 @@
     this.chargeT = 0;
     this.cue = this.findCue(this.save.equipped) || C.cues[0];
     this.guideEnabled = level.allowGuide === false ? false : (this.save.settings ? this.save.settings.guide !== false : true);
-    this.players = [{ name: '你', short: '你', group: null, isAI: false, color: '#e8cd8e' }];
+    this.players = [{ name: tr('common.you', null, '你'), short: tr('common.you', null, '你'), group: null, isAI: false, color: '#e8cd8e' }];
     this.activePlayer = 0;
     this.world = this.buildLevelWorld(level);
     this.phase = 'aim';
@@ -461,9 +482,9 @@
     if (this.ballInHand) this.ensureCueSafe();
     this.emit('started', this.getState());
     this.emit('hud', this.getState());
-    this.emit('turn', { player: 0, name: '你', isAI: false, level: true });
-    var lvTip = level.tip || '清光台面所有球';
-    if (this.ballInHand) lvTip = '自由球 · 点击球桌确认母球位置 · ' + lvTip;
+    this.emit('turn', { player: 0, name: tr('common.you', null, '你'), isAI: false, level: true });
+    var lvTip = trLevelTip(level) || tr('game.levelDefaultTip', null, '清光台面所有球');
+    if (this.ballInHand) lvTip = tr('game.levelFreeBallTip', { tip: lvTip }, '自由球 · 点击球桌确认母球位置 · ' + lvTip);
     this.emit('toast', { text: lvTip, type: 'good' });
     return true;
   };
@@ -999,7 +1020,7 @@
     if (!this.isHumanTurn()) return false;
     if (!this.isValidCuePos(x, y)) {
       if (this.kitchenOnly && x > C.table.width * 0.25) {
-        this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
+        this.emit('toast', { text: tr('game.kitchenRuleToast', null, '开球犯规 · 请在开球线内(虚线区)摆白球'), type: 'foul' });
       }
       return false;
     }
@@ -1020,7 +1041,7 @@
     this.faceNearestTarget();
     if (!this._suppressNet) this.onCuePlaced({ cueX: cue.x, cueY: cue.y });
     this.emit('hud', this.getState());
-    this.emit('toast', { text: '母球已放好 · 不满意可以再按住母球拖动调整', type: 'good' });
+    this.emit('toast', { text: tr('game.cuePlaced', null, '母球已放好 · 不满意可以再按住母球拖动调整'), type: 'good' });
     if (this.audio) this.audio.ui();
     return true;
   };
@@ -1046,13 +1067,13 @@
     var targetX = x, targetY = y;
     if (!this.isValidCuePos(targetX, targetY)) {
       if (this.kitchenOnly && targetX > C.table.width * 0.25 && !nearCue) {
-        this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
+        this.emit('toast', { text: tr('game.kitchenRuleToast', null, '开球犯规 · 请在开球线内(虚线区)摆白球'), type: 'foul' });
         return false;
       }
       var resolved = this._nearestValidDragPos(targetX, targetY, cue.x, cue.y);
       if (!resolved && nearCue) resolved = this.findSafeSpot(targetX, targetY);
       if (!resolved) {
-        if (this.kitchenOnly) this.emit('toast', { text: '开球犯规 · 请在开球线内(虚线区)摆白球', type: 'foul' });
+        if (this.kitchenOnly) this.emit('toast', { text: tr('game.kitchenRuleToast', null, '开球犯规 · 请在开球线内(虚线区)摆白球'), type: 'foul' });
         return false;
       }
       targetX = resolved.x;
@@ -1098,7 +1119,7 @@
     var cue = this.world.getBall('cue');
     if (!this._suppressNet) this.onCuePlaced({ cueX: cue.x, cueY: cue.y });
     this.emit('hud', this.getState());
-    this.emit('toast', { text: '母球已放下 · 还能再按住拖动调整', type: 'good' });
+    this.emit('toast', { text: tr('game.cueDropped', null, '母球已放下 · 还能再按住拖动调整'), type: 'good' });
     return true;
   };
 
@@ -1439,7 +1460,7 @@
         } else {
           this.onStateSettled({ activePlayer: this.activePlayer, over: false, winner: null, snapshot: this.exportState() });
         }
-        this.emit('toast', { text: '开球进黑8 · 黑8已重置，可选择继续击打或重新开球', type: 'good' });
+        this.emit('toast', { text: tr('game.breakEightReset', null, '开球进黑8 · 黑8已重置，可选择继续击打或重新开球'), type: 'good' });
         this.emit('turn', { player: this.activePlayer, prevPlayer: shooterIdx, name: shooter.name, isAI: shooter.isAI, switched: false });
         if (shooter.isAI) this.startAITurn();
         return;
@@ -1454,12 +1475,13 @@
       return;
     }
 
-    var foul = false, reason = '';
-    if (ctx.cuePotted) { foul = true; reason = '母球落袋'; }
-    else if (!ctx.firstHitId) { foul = true; reason = '空杆 · 未碰到任何球'; }
+    var foul = false, reason = '', reasonKey = '', reasonParams = null;
+    if (ctx.cuePotted) { foul = true; reasonKey = 'game.foulScratch'; reason = tr(reasonKey, null, '母球落袋'); }
+    else if (!ctx.firstHitId) { foul = true; reasonKey = 'game.foulNoHit'; reason = tr(reasonKey, null, '空杆 · 未碰到任何球'); }
     else if (this.foulOnFirstHit(ctx)) {
       foul = true;
-      reason = ctx.preGroup ? (ctx.preGroupCleared ? '先碰到了非黑八球' : '先碰到了非本方球') : '开台时先碰到黑八';
+      reasonKey = ctx.preGroup ? (ctx.preGroupCleared ? 'game.foulWrongNotEight' : 'game.foulWrongGroup') : 'game.foulHitEightOpen';
+      reason = tr(reasonKey, null, ctx.preGroup ? (ctx.preGroupCleared ? '先碰到了非黑八球' : '先碰到了非本方球') : '开台时先碰到黑八');
     }
 
     // 中八开球规则：需至少 1 颗目标球进袋或 4 颗目标球碰库，否则算开球违例
@@ -1467,7 +1489,9 @@
       var railCount = ctx.railBalls ? Object.keys(ctx.railBalls).length : 0;
       if (railCount < 4) {
         foul = true;
-        reason = '开球违例 · 需至少1球进袋或4球碰库（实际 ' + railCount + ' 球）';
+        reasonKey = 'game.foulBreakRule';
+        reasonParams = { n: railCount };
+        reason = tr(reasonKey, reasonParams, '开球违例 · 需至少1球进袋或4球碰库（实际 ' + railCount + ' 球）');
       }
     }
 
@@ -1505,13 +1529,22 @@
       var isBreakFoul = !!ctx.isBreak;
       this.kitchenOnly = isBreakFoul;
       this.breakFoulChoice = isBreakFoul && !oppIsAI;
-      var foulWho = (this.mode === 'online' && typeof this.onlineSeat === 'number') ? (opponentIdx === this.onlineSeat ? '你' : '对手') : '对手';
+      var foulWho = (this.mode === 'online' && typeof this.onlineSeat === 'number')
+        ? tr(opponentIdx === this.onlineSeat ? 'common.you' : 'common.opp', null, opponentIdx === this.onlineSeat ? '你' : '对手')
+        : tr('common.opp', null, '对手');
+      var breakSuffix = oppIsAI
+        ? tr('game.foulBreakSuffixAI', null, '线后自由球')
+        : tr('game.foulBreakSuffixHuman', null, '可选择重开或线后自由球');
       this.emit('toast', {
         text: isBreakFoul
-          ? ('犯规 · ' + reason + ' · ' + foulWho + (oppIsAI ? '线后自由球' : '可选择重开或线后自由球'))
-          : ('犯规 · ' + reason + ' · ' + foulWho + '自由球'),
+          ? tr('game.foulBreakToast', { reason: reason, who: foulWho, suffix: breakSuffix }, '犯规 · ' + reason + ' · ' + foulWho + breakSuffix)
+          : tr('game.foulNormalToast', { reason: reason, who: foulWho }, '犯规 · ' + reason + ' · ' + foulWho + '自由球'),
         type: 'foul',
-        targetSeat: opponentIdx
+        targetSeat: opponentIdx,
+        toastKey: isBreakFoul ? 'game.foulBreakToast' : 'game.foulNormalToast',
+        reasonKey: reasonKey,
+        reasonParams: reasonParams,
+        oppIsAI: oppIsAI
       });
       this.activePlayer = opponentIdx;
       switched = true;
@@ -1519,20 +1552,27 @@
       this.enterBallInHand();
     } else if (legalPot > 0) {
       this.emit('toast', {
-        text: ctx.isBreak ? '开球进球 · 球台仍然开放 · 继续出杆' : '进球 × ' + legalPot + ' · 继续出杆',
+        text: ctx.isBreak
+          ? tr('game.breakPotContinue', null, '开球进球 · 球台仍然开放 · 继续出杆')
+          : tr('game.potContinue', { n: legalPot }, '进球 × ' + legalPot + ' · 继续出杆'),
         type: 'good'
       });
       if (this.audio) this.audio.star();
     } else {
       this.activePlayer = opponentIdx;
       switched = true;
-        var who = (this.mode === "online" && typeof this.onlineSeat === "number")
-          ? (opponentIdx === this.onlineSeat ? "你" : "对手")
-          : this.players[opponentIdx].name;
+      var who = (this.mode === 'online' && typeof this.onlineSeat === 'number')
+        ? tr(opponentIdx === this.onlineSeat ? 'common.you' : 'common.opp', null, opponentIdx === this.onlineSeat ? '你' : '对手')
+        : this.players[opponentIdx].name;
+      var missText = pottedObj.length
+        ? tr('game.missWrong', null, '未进本方球')
+        : tr('game.missNone', null, '未进球');
       this.emit('toast', {
-        text: (pottedObj.length ? '未进本方球' : '未进球') + ' · 轮到 ' + who,
+        text: tr('game.turnSwitchToast', { miss: missText, who: who }, missText + ' · 轮到 ' + who),
         type: 'info',
-        targetSeat: opponentIdx
+        targetSeat: opponentIdx,
+        toastKey: 'game.turnSwitchToast',
+        missKey: pottedObj.length ? 'game.missWrong' : 'game.missNone'
       });
     }
 
@@ -1584,9 +1624,9 @@
     this.resetSpin();
     this.faceNearestTarget();
     this.turnTime = 0; this.deadlineAt = 0; this._turnTimedOut = false;
-    var p = this.players[this.activePlayer] || { name: '你', isAI: false };
+    var p = this.players[this.activePlayer] || { name: tr('common.you', null, '你'), isAI: false };
     this.emit('hud', this.getState());
-    this.emit('toast', { text: '已选择重新开球', type: 'good' });
+    this.emit('toast', { text: tr('game.rebreakChosen', null, '已选择重新开球'), type: 'good' });
     if (this._suppressNet) {
       this._suppressNet = false;
     } else {
@@ -1621,7 +1661,7 @@
     // 本杆目标，再给自由球，避免下一杆没有目标也能通关。
     if (blockerPotted.length) {
       this.finishLevel(false, '花色干扰球进袋');
-      this.emit('toast', { text: '花色干扰球进袋 · 本关失败', type: 'foul' });
+      this.emit('toast', { text: tr('game.levelBlockerToast', null, '花色干扰球进袋 · 本关失败'), type: 'foul' });
       return;
     }
     if (ctx.cuePotted) {
@@ -1639,7 +1679,12 @@
           target.active = true; target.pocketed = false; target.pocketIndex = null;
         }
       }
-      this.emit('toast', { text: cleared ? '母球落袋 · 本杆目标球复位，请自由摆球' : '母球落袋 · 自由摆球', type: 'foul' });
+      this.emit('toast', {
+        text: cleared
+          ? tr('game.levelScratchReset', null, '母球落袋 · 本杆目标球复位，请自由摆球')
+          : tr('game.levelScratch', null, '母球落袋 · 自由摆球'),
+        type: 'foul'
+      });
       this.enterBallInHand();
     }
     if (!ctx.cuePotted && cleared && objPotted.length && this.shots <= level.maxShots) {
@@ -1652,11 +1697,18 @@
 
     // 旧版这里条件写反：普通一杆（母球没落袋）会给玩家发自由球并提示“母球落袋”。
     if (!ctx.cuePotted) {
+      var shotsLeft = level.maxShots - this.shots;
       if (objPotted.length) {
-        this.emit('toast', { text: '目标球进袋 × ' + objPotted.length + ' · 还剩 ' + (level.maxShots - this.shots) + ' 杆', type: 'good' });
+        this.emit('toast', {
+          text: tr('game.levelPotToast', { n: objPotted.length, left: shotsLeft }, '目标球进袋 × ' + objPotted.length + ' · 还剩 ' + shotsLeft + ' 杆'),
+          type: 'good'
+        });
         if (this.audio) this.audio.star();
       } else {
-        this.emit('toast', { text: '未进球 · 还剩 ' + (level.maxShots - this.shots) + ' 杆', type: 'info' });
+        this.emit('toast', {
+          text: tr('game.levelMissToast', { left: shotsLeft }, '未进球 · 还剩 ' + shotsLeft + ' 杆'),
+          type: 'info'
+        });
       }
     }
 
@@ -1976,7 +2028,7 @@
 
   Game.prototype.toggleGuide = function () {
     if (this.mode === 'level' && this.level && this.level.allowGuide === false) {
-      this.emit('toast', { text: '本关不提供辅助线', type: 'foul' });
+      this.emit('toast', { text: tr('game.levelNoGuide', null, '本关不提供辅助线'), type: 'foul' });
       return false;
     }
     this.guideEnabled = !this.guideEnabled;

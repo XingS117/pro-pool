@@ -418,6 +418,7 @@
       tangentX: 0, tangentY: 0
     };
     this._cueGeom = { valid: false };
+    this._external3d = null;
 
     // 粒子池（数组对象复用，渲染循环内不新建粒子对象）
     // 硬上限：触摸端取更小容量，桌面维持原容量；永不 push 超出这些值。
@@ -612,8 +613,9 @@
     this._portrait = portrait;
     this._ballSpin = {};
     this._lastShots = 0;
-    // 竖屏木框压到 0.025m：木框越薄，同样屏宽下台呢越大，球也随之变大。
-    this.FRAME = portrait ? 0.025 : 0.145;
+    // 竖屏木框：2D 经典压到 0.025m，3D 立体需包住 0.05m 库边与 0.068m 金属袋口护圈，取紧凑 0.088m。
+    var use3d = !!(this._external3d && this._external3d.active);
+    this.FRAME = portrait ? (use3d ? 0.088 : 0.025) : 0.145;
     // 物理球严格按 2R 摆；视觉直径保持不超过物理间距，确保球之间零遮挡。
     this.ballVisualScale = 1;
     this.cssW = cw;
@@ -634,6 +636,18 @@
       this._buildStatic();
       this._buildMenuBg();
       this._prewarmBallSprites();
+    }
+    if (this._external3d && !this.compat) {
+      this._external3d.resize(this.cssW, this.cssH, this.dpr, this.insets, this.portraitRotate, this.FRAME);
+      if (this._external3d.active) {
+        this.scale = this._external3d.scale || this.scale;
+        this.tx = this._external3d.tx;
+        this.ty = this._external3d.ty;
+      }
+    }
+    if (this._onAfterResize && !this._inAfterResize) {
+      this._inAfterResize = true;
+      try { this._onAfterResize(this); } finally { this._inAfterResize = false; }
     }
   };
 
@@ -705,6 +719,9 @@
   };
 
   Renderer.prototype.worldToScreen = function (x, y) {
+    if (this._external3d && this._external3d.active && !this.compat) {
+      return this._external3d.worldToScreen(x, y);
+    }
     var vt = this._viewTransform;
     if (!vt || !this.portraitRotate) {
       // 与旧版完全一致的横屏映射（不引入额外浮点运算）
@@ -717,6 +734,9 @@
     return { x: vt.cx + rx * vt.scale, y: vt.cy + ry * vt.scale };
   };
   Renderer.prototype.screenToWorld = function (px, py) {
+    if (this._external3d && this._external3d.active && !this.compat) {
+      return this._external3d.screenToWorld(px, py);
+    }
     var vt = this._viewTransform;
     if (!vt || !this.portraitRotate) {
       var s = this.scale || 1;
@@ -1614,12 +1634,18 @@
    * ------------------------------------------------------------------------*/
   Renderer.prototype._drawMenu = function (state, dt) {
     var ctx = this.ctx;
+    var has3d = !!(this._external3d && this._external3d.active);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#050403';
-    ctx.fillRect(0, 0, this.cssW, this.cssH);
-    if (this._menu) ctx.drawImage(this._menu, 0, 0, this.cssW, this.cssH);
+    if (has3d) {
+      this._external3d.render(state, dt, true);
+      ctx.clearRect(0, 0, this.cssW, this.cssH);
+    } else {
+      ctx.fillStyle = '#050403';
+      ctx.fillRect(0, 0, this.cssW, this.cssH);
+      if (this._menu) ctx.drawImage(this._menu, 0, 0, this.cssW, this.cssH);
+    }
 
     var breath = 0.5 + 0.5 * Math.sin(this.time * 0.7);
     var glow = ctx.createRadialGradient(this.cssW * 0.5, this.cssH * 0.14, 0, this.cssW * 0.5, this.cssH * 0.14, this.cssW * 0.55);
@@ -1676,14 +1702,20 @@
       offX = (Math.random() * 2 - 1) * amp;
       offY = (Math.random() * 2 - 1) * amp;
     }
-    // _static 首层就是不透明的全屏渐变，正常帧不必再清一次全屏。
-    // 只有屏震产生偏移、四边会露出时才补底色：每帧省掉一次全屏 fillRect，
-    // 这是真机上最贵的一笔固定像素填充。
-    if (offX || offY) {
-      ctx.fillStyle = '#070605';
-      ctx.fillRect(0, 0, this.cssW, this.cssH);
+    var has3d = !!(this._external3d && this._external3d.active);
+    if (has3d) {
+      this._external3d.render(state, dt, false, offX, offY);
+      ctx.clearRect(0, 0, this.cssW, this.cssH);
+    } else {
+      // _static 首层就是不透明的全屏渐变，正常帧不必再清一次全屏。
+      // 只有屏震产生偏移、四边会露出时才补底色：每帧省掉一次全屏 fillRect，
+      // 这是真机上最贵的一笔固定像素填充。
+      if (offX || offY) {
+        ctx.fillStyle = '#070605';
+        ctx.fillRect(0, 0, this.cssW, this.cssH);
+      }
+      if (this._static) ctx.drawImage(this._static, offX, offY, this.cssW, this.cssH);
     }
-    if (this._static) ctx.drawImage(this._static, offX, offY, this.cssW, this.cssH);
 
     ctx.save();
     ctx.translate(offX, offY);
@@ -1698,11 +1730,13 @@
       (aim.ballInHand || aim.cueDragging || aim.ballReAdjust || aim.remoteBallInHand));
     if (cueVisible) this._updateCueGeom(aim, cueBall, this._getCueDef(state));
 
-    this._drawTableFx();
+    if (!has3d) {
+      this._drawTableFx();
+    }
 
-    if (cueVisible && aim.showCue !== false) this._drawCueShadow(aim, cueBall);
+    if (!has3d && cueVisible && aim.showCue !== false) this._drawCueShadow(aim, cueBall);
 
-    if (world && world.balls) this._drawBalls(world, state);
+    if (!has3d && world && world.balls) this._drawBalls(world, state);
 
     if (world && state.targetIds && state.targetIds.length) this._drawTargetRings(state, world);
     if (grabMode) this._drawBallInHand(cueBall, aim);
@@ -1711,7 +1745,7 @@
     if (cueVisible && aim.isOpponent) this._drawOpponentAim(state, a, cueBall);
     else if (cueVisible && aim.guide !== false) this._drawGuides(state, a, aim, cueBall, world);
     else if (cueVisible && aim.guide === false) this._drawAimCrosshair(state, a, cueBall);
-    if (cueVisible && aim.showCue !== false) {
+    if (!has3d && cueVisible && aim.showCue !== false) {
       // 竖屏时把球杆裁在球台外框内：底部就是角度尺，杆子不能再穿过去压住控件
       if (this.portraitRotate) {
         var fb = this._frameScreenBox();
@@ -2357,10 +2391,11 @@
       ctx.fillStyle = 'rgba(232,196,120,0.85)';
       ctx.font = '600 ' + Math.max(10, Math.round(r * 1.05)) + 'px sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      var lblX = (pK0.x + pKH.x) * 0.5;
+      var lblX = this.portraitRotate ? (pK0.x + pKH.x) * 0.5 : (p00.x + pK0.x) * 0.5;
       var lblY = (pK0.y + pKH.y) * 0.5 + (this.portraitRotate ? Math.max(14, r * 1.6) : 0);
-      var rotBias = this.portraitRotate ? 0 : -Math.max(12, r * 1.5);
-      ctx.fillText('开球区虚线内摆白球', lblX + rotBias, lblY);
+      var maxLblW = Math.max(60, (this.portraitRotate ? Math.abs(pKH.x - pK0.x) : Math.abs(pK0.x - p00.x)) - 12);
+      var kitchenLabel = Pool.I18n ? Pool.I18n.t('canvas.kitchenHint', null, '开球区虚线内摆白球') : '开球区虚线内摆白球';
+      ctx.fillText(kitchenLabel, lblX, lblY, maxLblW);
       ctx.restore();
     }
 
@@ -4343,6 +4378,9 @@
    * ------------------------------------------------------------------------*/
   Renderer.prototype.handleEvent = function (evt) {
     if (!evt) return;
+    if (this._external3d && this._external3d.active && this._external3d.handleEvent) {
+      this._external3d.handleEvent(evt);
+    }
     if (Object.prototype.toString.call(evt) === '[object Array]') {
       for (var k = 0; k < evt.length; k++) this.handleEvent(evt[k]);
       return;

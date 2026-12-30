@@ -14,7 +14,7 @@ export const pyTests = [
   'tests/e2e_acceptance.py','tests/soak.py','tests/browser_audit.py',
   'tests/spin_ui_audit.py','tests/ghost_ball_ui.py','tests/cross_browser.test.py',
   'tests/master_acceptance.py','tests/online_chat_emote.test.py','tests/web_stability.py',
-  'tests/online_aim_sync.test.py'
+  'tests/online_aim_sync.test.py','tests/web_3d_p2.test.py','tests/web_i18n.test.py'
 ];
 export const fixtures = [
   'tests/run_all.mjs', 'tests/web_suites.mjs', 'tests/pool_local.py', 'tests/local_ws.mjs',

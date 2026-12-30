@@ -30,7 +30,7 @@ if (!run(process.execPath, ['scripts/build-standalone.mjs'], 'standalone build')
 for (const f of nodeTests) run(process.execPath, [f], f);
 // The web-only distribution does not ship the separately maintained mini-game.
 if (existsSync(path.join(root, 'wechat-minigame'))) {
-  for (const f of ['tests/mg_runtime.test.js','tests/mg_compile_preflight.test.js']) run(process.execPath, [f], f);
+  for (const f of ['tests/mg_runtime.test.js','tests/mg_compile_preflight.test.js','tests/mg_online_two_player.test.mjs']) run(process.execPath, [f], f);
 }
 for (const f of pyTests) run('python', ['-B', '-X', 'utf8', f], f);
 console.log(`---- PASS: ${pass}  TOTAL FAILURES: ${fail} ----`);
