@@ -29,4 +29,6 @@ for (const file of files) {
 }
 fs.writeFileSync(path.join(target, '.gitignore'),
   'node_modules/\ndist/\ntests/*.png\ntests/*.jpg\ntests/final/\n__pycache__/\n*.key\n*.pem\n', { flag: 'wx' });
+// Skip the Jekyll build on GitHub Pages: deploy the static files as-is.
+fs.writeFileSync(path.join(target, '.nojekyll'), '', { flag: 'wx' });
 console.log(`Exported ${files.length} web files to ${target}`);
