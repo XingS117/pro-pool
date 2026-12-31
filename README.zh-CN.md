@@ -30,7 +30,7 @@
 |---|---|---|
 | **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe`（安装版：桌面 + 开始菜单快捷方式）· `PRO-POOL-1.3.0-win-x64-Portable.exe`（免安装便携版） | 已验证：静默安装、启动、3D 渲染、卸载 |
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage`（便携）· `PRO-POOL-1.3.0-linux-amd64.deb` | AppImage `chmod +x` 后直接运行；deb 用 `sudo apt install ./PRO-POOL-*.deb` |
-| **macOS** 11+ · Intel 与 Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg`（另有 `.zip`） | 由 [`desktop-build` 工作流](.github/workflows/desktop-build.yml) 或在 Mac 上执行 `npm run dist:mac` 构建 |
+| **macOS** 11+ · Intel 与 Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg`（另有 `.zip`） | 苹果芯片选 `arm64`，Intel 选 `x64`。由 GitHub Actions（[`desktop-build` 工作流](.github/workflows/desktop-build.yml)）构建；未签名，首次打开请右键 App →「打开」 |
 | **安卓 · 苹果手机 · 鸿蒙手机** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/> → **Chrome / Edge**：菜单 →「安装应用 / 添加到主屏幕」；**iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」。会得到桌面图标、独立窗口，并支持离线游玩。 |
 
 - **桌面安装包未做代码签名**（没有购买代码签名证书）：Windows 若弹出 SmartScreen，点「更多信息 → 仍要运行」；macOS 首次打开请右键 App →「打开」（或执行 `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`）。

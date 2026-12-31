@@ -2260,6 +2260,15 @@ function bindPowerTrack() {
   }
 
   /* ---------------------------------- 操作分发 ---------------------------------- */
+  /* 下载安装包：地址写在按钮的 data-url 上（单文件构建禁止内联脚本出现外部 URL）；
+     桌面端由 Electron 的 setWindowOpenHandler 转交系统浏览器打开 */
+  function openDownloadPage(el) {
+    var url = el && el.getAttribute ? el.getAttribute('data-url') : '';
+    if (!url || !/^https:\/\//.test(url)) return;
+    try { window.open(url, '_blank', 'noopener'); } catch (e) {
+      try { window.location.href = url; } catch (e2) {}
+    }
+  }
   function handleAction(action, el) {
     if (audio) audio.ui();
     // 声明式优先：新增交互只需 command('name', fn) + DOM 上 data-action
@@ -2287,6 +2296,9 @@ function bindPowerTrack() {
         break;
       case 'fullscreen':
         toggleFullscreen();
+        break;
+      case 'download':
+        openDownloadPage(el);
         break;
       case 'close':
         closeScreen('difficulty');

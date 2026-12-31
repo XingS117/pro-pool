@@ -30,7 +30,7 @@ Prebuilt packages are attached to the **[GitHub Releases page](https://github.co
 |---|---|---|
 | **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe` (installer: desktop + Start Menu shortcuts) · `PRO-POOL-1.3.0-win-x64-Portable.exe` (single-file portable) | Verified: silent install, launch, 3D renderer, uninstall |
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage` (portable) · `PRO-POOL-1.3.0-linux-amd64.deb` | `chmod +x` the AppImage, or `sudo apt install ./PRO-POOL-*.deb` |
-| **macOS** 11+ · Intel & Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg` (plus `.zip`) | Built by the [`desktop-build` workflow](.github/workflows/desktop-build.yml) or locally with `npm run dist:mac` on a Mac |
+| **macOS** 11+ · Intel & Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg` (plus `.zip`) | Apple Silicon → `arm64`, Intel → `x64`. Built by GitHub Actions (the [`desktop-build` workflow](.github/workflows/desktop-build.yml)); unsigned — right-click the app → *Open* on first launch |
 | **Android · iPhone · HarmonyOS** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/> → **Chrome / Edge (Android, desktop)**: menu → *Install app* / *Add to Home screen*; **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*. Adds a home-screen icon, standalone window and offline play. |
 
 - **Desktop builds are unsigned** (no code-signing certificate): on Windows choose *More info → Run anyway* if SmartScreen appears; on macOS right-click the app → *Open* (or `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`).
