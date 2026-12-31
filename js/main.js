@@ -422,6 +422,18 @@
     if (heroBg && Pool.ASSETS && Pool.ASSETS.heroBg) {
       heroBg.style.backgroundImage = 'url("' + Pool.ASSETS.heroBg + '")';
     }
+    var dlHeroBg = $('dl-hero-bg');
+    if (dlHeroBg && Pool.ASSETS && Pool.ASSETS.heroBg) {
+      dlHeroBg.style.backgroundImage = 'url("' + Pool.ASSETS.heroBg + '")';
+    }
+    var dlStageArt = $('dl-stage-art');
+    if (dlStageArt && Pool.ASSETS && Pool.ASSETS.heroBg) {
+      dlStageArt.style.backgroundImage = 'url("' + Pool.ASSETS.heroBg + '")';
+    }
+    var dlAppIcon = $('dl-app-icon-img');
+    if (dlAppIcon && Pool.ASSETS && Pool.ASSETS.appIcon) {
+      dlAppIcon.src = Pool.ASSETS.appIcon;
+    }
     refreshMenu();
     applySoundUI();
     applyRender3DUI();
@@ -1708,7 +1720,7 @@ function bindPowerTrack() {
       if (currentScreen('result')) return;
       if (currentScreen('pause')) { resumeGame(); return; }
       if (currentScreen('difficulty')) { closeScreen('difficulty'); return; }
-      if (currentScreen('levels') || currentScreen('shop') || currentScreen('help')) { showMenu(); return; }
+      if (currentScreen('levels') || currentScreen('shop') || currentScreen('help') || currentScreen('download')) { showMenu(); return; }
       if (game && game.phase !== 'menu' && game.phase !== 'over') openPause();
       return;
     }
@@ -2777,6 +2789,7 @@ function bindPowerTrack() {
     if (!overlay) hideAllScreens();
     var el = $('screen-' + name);
     if (el) el.classList.add('active');
+    if (name === 'download' && el) el.scrollTop = 0;
     if (name === 'menu') refreshMenu();
     if (name === 'levels') refreshLevels();
     if (name === 'shop') refreshShop();
