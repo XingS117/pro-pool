@@ -25,16 +25,19 @@ jobs:
             script: dist:win
             artifacts: |
               desktop/release/*.exe
+            upload: 'desktop/release/*.exe'
           - os: macos-15-intel
             script: dist:mac
             artifacts: |
               desktop/release/*.dmg
               desktop/release/*.zip
+            upload: 'desktop/release/*.dmg desktop/release/*.zip'
           - os: ubuntu-latest
             script: dist:linux
             artifacts: |
               desktop/release/*.AppImage
               desktop/release/*.deb
+            upload: 'desktop/release/*.AppImage desktop/release/*.deb'
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -71,6 +74,6 @@ jobs:
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PRO POOL Desktop ${TAG#desktop-}" --generate-notes
-          for f in ${{ matrix.artifacts }}; do
+          for f in ${{ matrix.upload }}; do
             [ -f "$f" ] && gh release upload "$TAG" "$f" --clobber
           done
