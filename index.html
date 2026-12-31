@@ -69,7 +69,11 @@
   <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.4" width="14" height="9.6" rx="1.4"/><path d="M8 10.4V7a4 4 0 0 1 8 0v3.4"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><rect x="3.5" y="11" width="3.2" height="9" rx="1" fill="url(#g-jade)"/><rect x="8.8" y="4.5" width="3.2" height="15.5" rx="1" fill="url(#g-gold)"/><rect x="14.1" y="12.5" width="3.2" height="7.5" rx="1" fill="url(#g-steel)"/><rect x="19.4" y="8" width="3.2" height="12" rx="1" fill="url(#g-gold)"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9.2h17M3.5 14.8h17"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.4v10.9M7.4 10 12 14.6 16.6 10" fill="none" stroke="url(#g-gold)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.4 16.2v2.5a2 2 0 0 0 2 2h11.2a2 2 0 0 0 2-2v-2.5" fill="none" stroke="url(#g-steel)" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4v10.9M7.4 10 12 14.6 16.6 10"/><path d="M4.4 16.2v2.5a2 2 0 0 0 2 2h11.2a2 2 0 0 0 2-2v-2.5"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.4 10.3 4.3v6.9H3V5.4Zm8.3-1.2L21 2.6v8.6h-9.7V4.2ZM3 12.4h7.3v6.9L3 18.2v-5.8Zm8.3 0H21v8.6l-9.7-1.3v-7.3Z" fill="currentColor"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path d="M16.6 12.6c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.2-1.7-1.4-.2-2.7.8-3.4.8-.7 0-1.8-.8-3-.7-1.5 0-2.9.9-3.7 2.3-1.6 2.7-.4 6.8 1.1 9 .8 1.1 1.7 2.3 2.9 2.2 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.2.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.7-1-2.7-3.7ZM14.4 5.9c.6-.8 1.1-1.9 1-3-1 0-2.2.7-2.9 1.5-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.6 2.9-1.4Z" fill="currentColor"/></symbol>
+  <symbol id="i-linux" viewBox="0 0 24 24"><path d="M12 2.1c-2.1 0-3.5 1.7-3.5 4 0 1-.4 1.6-.9 2.4-1 1.4-1.9 2.9-1.9 4.8 0 2.3 1.2 4 3.2 4.6l-.4 1.5h2.2l.3-1.2h2l.3 1.2h2.2l-.4-1.5c2-.6 3.2-2.3 3.2-4.6 0-1.9-.9-3.4-1.9-4.8-.5-.8-.9-1.4-.9-2.4 0-2.3-1.4-4-3.5-4Z" fill="currentColor"/><circle cx="10.4" cy="6.6" r=".8" fill="#fffaf0"/><circle cx="13.6" cy="6.6" r=".8" fill="#fffaf0"/><path d="M9.8 9.1c.6.6 1.4.9 2.2.9s1.6-.3 2.2-.9L12 10.3 9.8 9.1Z" fill="#f3c153"/></symbol>
+  <symbol id="i-mobile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.8" y="2.4" width="10.4" height="19.2" rx="2.6"/><path d="M10.4 18.4h3.2"/></symbol>
 </svg>
 <div id="app">
   <canvas id="game-canvas" aria-label="台球桌" data-i18n-attr="aria-label:canvas.label"></canvas>
@@ -291,11 +295,17 @@
     <section class="screen menu-screen active" id="screen-menu">
       <div class="menu-hero-bg" id="menu-hero-bg" aria-hidden="true"></div>
       <div class="menu-glow" aria-hidden="true"></div>
-      <button type="button" class="lang-pill" id="btn-lang-menu" data-action="open-lang" aria-label="Language" data-i18n-attr="aria-label:lang.title">
-        <svg class="ico ico-sm" aria-hidden="true"><use href="#i-globe"/></svg>
-        <span class="lang-pill-text" id="lang-pill-menu-text">简体中文</span>
-        <span class="lang-pill-caret" aria-hidden="true">▾</span>
-      </button>
+      <div class="menu-topbar">
+        <button type="button" class="download-pill" id="btn-download-menu" data-action="download" aria-label="下载安装包" data-i18n-attr="aria-label:menu.download">
+          <svg class="ico ico-sm" aria-hidden="true"><use href="#i-download"/></svg>
+          <span data-i18n="menu.download">下载安装包</span>
+        </button>
+        <button type="button" class="lang-pill" id="btn-lang-menu" data-action="open-lang" aria-label="Language" data-i18n-attr="aria-label:lang.title">
+          <svg class="ico ico-sm" aria-hidden="true"><use href="#i-globe"/></svg>
+          <span class="lang-pill-text" id="lang-pill-menu-text">简体中文</span>
+          <span class="lang-pill-caret" aria-hidden="true">▾</span>
+        </button>
+      </div>
       <div class="menu-inner">
         <div class="menu-main">
           <div class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="menu.eyebrow">真实物理 · 职业球台 · 单人 / 双人</span></div>
@@ -339,7 +349,6 @@
             <button data-action="shop"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-shop"/></svg><span data-i18n="menu.shop">球杆商店</span></button>
             <button data-action="help"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-help"/></svg><span data-i18n="menu.help">操作说明</span></button>
             <button data-action="fullscreen"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-expand"/></svg><span data-i18n="menu.fullscreen">全屏模式</span></button>
-            <button data-action="download" data-url="https://github.com/XingS117/pro-pool/releases/latest" title="GitHub Releases"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="menu.download">下载安装包</span></button>
           </div>
 
           <div class="menu-wallet">
@@ -459,6 +468,116 @@
       </div>
       <p class="page-lead" id="shop-lead">通关获得金币；星星达到门槛后，方可购买对应球杆。部分球杆为关卡首通奖励，也可用金币提前购买。</p>
       <div class="shop-grid" id="shop-grid"></div>
+    </section>
+
+    <section class="screen page-screen dl-screen" id="screen-download">
+      <div class="dl-wrap">
+        <div class="dl-topbar">
+          <button class="back-btn dl-back" data-action="back" data-back-label="返回" data-i18n-attr="data-back-label:common.back"><span class="arrow-badge"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+          <span class="dl-ver-chip">v1.3.0</span>
+        </div>
+
+        <header class="dl-hero">
+          <div class="dl-app-icon" aria-hidden="true">
+            <svg viewBox="0 0 88 88">
+              <defs>
+                <radialGradient id="dl-ball-grad" cx="36%" cy="28%" r="74%"><stop offset="0%" stop-color="#5d6873"/><stop offset="42%" stop-color="#1b2026"/><stop offset="100%" stop-color="#06080a"/></radialGradient>
+                <linearGradient id="dl-ring-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff2c2"/><stop offset="52%" stop-color="#e3bc66"/><stop offset="100%" stop-color="#9e7428"/></linearGradient>
+              </defs>
+              <circle cx="44" cy="44" r="30" fill="url(#dl-ball-grad)" stroke="url(#dl-ring-grad)" stroke-width="2.2"/>
+              <ellipse cx="33" cy="29" rx="9" ry="5" fill="rgba(255,255,255,.18)" transform="rotate(-28 33 29)"/>
+              <circle cx="44" cy="44" r="12.4" fill="#f8f3e6"/>
+              <text x="44" y="50" text-anchor="middle" font-size="17.5" font-weight="800" fill="#14181c" font-family="Georgia, 'Times New Roman', serif">8</text>
+            </svg>
+          </div>
+          <h1 class="dl-title" data-i18n="dl.title">一杆入袋 · 桌面版</h1>
+          <p class="dl-sub" data-i18n-html="dl.subtitleHtml">把整张 3D 球台装进电脑，<em>离线也能开一杆</em></p>
+          <p class="dl-note" data-i18n="dl.disclaimer">免费使用 · 无广告 · 免注册</p>
+          <p class="dl-feats" data-i18n="dl.features">离线可玩 · 3D 立体球台 · 在线双人对战 · 6 种语言</p>
+
+          <div class="dl-cta">
+            <a class="dl-btn dl-btn-primary" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-win-x64-Setup.exe" target="_blank" rel="noopener">
+              <svg class="dl-btn-ico" aria-hidden="true"><use href="#i-windows"/></svg>
+              <span class="dl-btn-copy"><strong data-i18n="dl.winBtn">下载 Windows 版</strong><em data-i18n="dl.winSub">Windows 10 / 11 · x64 · 安装版</em></span>
+            </a>
+            <a class="dl-btn dl-btn-ghost" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-mac-arm64.dmg" target="_blank" rel="noopener">
+              <svg class="dl-btn-ico" aria-hidden="true"><use href="#i-apple"/></svg>
+              <span class="dl-btn-copy"><strong data-i18n="dl.macBtn">下载 macOS 版</strong><em data-i18n="dl.macSub">macOS 11+ · Apple 芯片</em></span>
+            </a>
+          </div>
+
+          <button type="button" class="dl-scroll" data-action="dl-platforms" aria-label="查看所有平台" data-i18n-attr="aria-label:dl.more">
+            <span data-i18n="dl.more">查看所有平台</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5 12 15.5 18 9.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </header>
+
+        <section class="dl-section" id="dl-platforms" aria-labelledby="dl-platforms-title">
+          <h2 class="dl-section-title" id="dl-platforms-title" data-i18n="dl.allTitle">所有平台</h2>
+          <div class="dl-grid">
+            <article class="dl-card">
+              <div class="dl-card-head">
+                <span class="dl-card-ico" aria-hidden="true"><svg><use href="#i-windows"/></svg></span>
+                <div class="dl-card-text">
+                  <h3>Windows 10 / 11 · x64 <em class="dl-tag" data-i18n="dl.recommended">推荐</em></h3>
+                  <p data-i18n="dl.winHint">双击安装即可开玩。便携版免安装、不写注册表，适合放 U 盘随身带。</p>
+                </div>
+              </div>
+              <div class="dl-links">
+                <a class="dl-chip dl-chip-solid" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-win-x64-Setup.exe" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="dl.winSetup">安装版 (.exe)</span></a>
+                <a class="dl-chip" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-win-x64-Portable.exe" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="dl.winPortable">便携版 (.exe)</span></a>
+              </div>
+            </article>
+
+            <article class="dl-card">
+              <div class="dl-card-head">
+                <span class="dl-card-ico" aria-hidden="true"><svg><use href="#i-apple"/></svg></span>
+                <div class="dl-card-text">
+                  <h3 data-i18n="dl.macTitle">macOS 11 及以上</h3>
+                  <p data-i18n="dl.macHint">首次打开若提示“未验证开发者”，请右键应用 → 打开；或到「系统设置 → 隐私与安全性」点“仍要打开”。</p>
+                </div>
+              </div>
+              <div class="dl-links">
+                <a class="dl-chip dl-chip-solid" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-mac-arm64.dmg" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="dl.macArm">Apple 芯片 (.dmg)</span></a>
+                <a class="dl-chip" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-mac-x64.dmg" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="dl.macIntel">Intel 芯片 (.dmg)</span></a>
+              </div>
+            </article>
+
+            <article class="dl-card">
+              <div class="dl-card-head">
+                <span class="dl-card-ico" aria-hidden="true"><svg><use href="#i-linux"/></svg></span>
+                <div class="dl-card-text">
+                  <h3>Linux · x64</h3>
+                  <p data-i18n="dl.linuxHint">AppImage 下载后加执行权限即可运行；deb 适合 Debian / Ubuntu 系。</p>
+                </div>
+              </div>
+              <div class="dl-links">
+                <a class="dl-chip dl-chip-solid" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-linux-x86_64.AppImage" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span>AppImage</span></a>
+                <a class="dl-chip" href="https://github.com/XingS117/pro-pool/releases/download/v1.3.0/PRO-POOL-1.3.0-linux-amd64.deb" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="dl.linuxDeb">Debian / Ubuntu (.deb)</span></a>
+              </div>
+            </article>
+
+            <article class="dl-card">
+              <div class="dl-card-head">
+                <span class="dl-card-ico" aria-hidden="true"><svg><use href="#i-mobile"/></svg></span>
+                <div class="dl-card-text">
+                  <h3><span data-i18n="dl.mobileTitle">手机 · 平板</span> <em class="dl-tag dl-tag-soft" data-i18n="dl.mobileTag">PWA · 免安装</em></h3>
+                  <p data-i18n="dl.mobileHint">无需安装包：用手机浏览器打开本网站即可游玩，也可在浏览器菜单中选择「添加到主屏幕 / 安装应用」，像 App 一样全屏启动。安卓、iOS、鸿蒙浏览器均支持。</p>
+                </div>
+              </div>
+              <div class="dl-links">
+                <button type="button" class="dl-chip dl-chip-solid" data-action="back"><svg aria-hidden="true"><use href="#i-ball8"/></svg><span data-i18n="dl.mobileBtn">直接开玩（网页版）</span></button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <footer class="dl-foot">
+          <p class="dl-version" data-i18n="dl.version">最新版本 v1.3.0 · 2026-12-31 更新</p>
+          <p class="dl-unsigned" data-i18n="dl.unsigned">安装包暂未做商业代码签名，Windows SmartScreen 或 macOS 可能会提示“未知发布者 / 未验证开发者”，选择“仍要运行 / 打开”即可。</p>
+          <a class="dl-github" href="https://github.com/XingS117/pro-pool/releases/latest" target="_blank" rel="noopener" data-i18n="dl.allReleases">查看全部版本与文件（GitHub Releases）</a>
+        </footer>
+      </div>
     </section>
 
     <section class="screen page-screen" id="screen-help">

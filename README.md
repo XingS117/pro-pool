@@ -24,7 +24,7 @@
 
 ## ⬇ Download & install
 
-Prebuilt packages are attached to the **[GitHub Releases page](https://github.com/XingS117/pro-pool/releases/latest)** — everyone can download them straight from GitHub. The desktop app bundles the same offline single-file game in an Electron shell and connects to the same online room server as the website.
+Prebuilt packages are attached to the **[GitHub Releases page](https://github.com/XingS117/pro-pool/releases/latest)** — everyone can download them straight from GitHub. The desktop app bundles the same offline single-file game in an Electron shell and connects to the same online room server as the website. On the game page, the **Download apps** button in the top-right corner (next to the language selector) opens a built-in download page with one-click links for every installer.
 
 | Platform | Package | Notes |
 |---|---|---|

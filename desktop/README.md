@@ -17,7 +17,7 @@ Prebuilt installers are attached to GitHub Releases:
 | macOS 11+ · Intel & Apple Silicon | `PRO-POOL-<version>-mac-x64.dmg` / `PRO-POOL-<version>-mac-arm64.dmg` (plus `.zip`) |
 | Linux · x64 | `PRO-POOL-<version>-linux-x86_64.AppImage` (portable) / `PRO-POOL-<version>-linux-amd64.deb` |
 
-Prebuilt macOS installers are produced by the [`desktop-build` GitHub Actions workflow](../.github/workflows/desktop-build.yml) (Intel runner, x64 + arm64 targets) and attached to the same release; the game page menu also has a **下载安装包 / Download apps** button linking to the latest release.
+Prebuilt macOS installers are produced by the [`desktop-build` GitHub Actions workflow](../.github/workflows/desktop-build.yml) (Intel runner, x64 + arm64 targets) and attached to the same release; the game page also has a **下载安装包 / Download apps** button in the top-right corner (next to the language selector) that opens a built-in download page with direct links to every installer.
 
 **Unsigned builds:** no code-signing certificate is configured, so:
 

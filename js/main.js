@@ -2260,14 +2260,13 @@ function bindPowerTrack() {
   }
 
   /* ---------------------------------- 操作分发 ---------------------------------- */
-  /* 下载安装包：地址写在按钮的 data-url 上（单文件构建禁止内联脚本出现外部 URL）；
-     桌面端由 Electron 的 setWindowOpenHandler 转交系统浏览器打开 */
-  function openDownloadPage(el) {
-    var url = el && el.getAttribute ? el.getAttribute('data-url') : '';
-    if (!url || !/^https:\/\//.test(url)) return;
-    try { window.open(url, '_blank', 'noopener'); } catch (e) {
-      try { window.location.href = url; } catch (e2) {}
-    }
+  /* 下载安装包：打开站内下载页（#screen-download）；下载按钮是 <a href> 指向 GitHub Releases 资源，
+     桌面端由 Electron 的 setWindowOpenHandler / will-navigate 转交系统浏览器打开 */
+  function scrollToPlatforms() {
+    var el = $('dl-platforms') || document.getElementById('dl-platforms');
+    if (!el) return;
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    catch (e) { el.scrollIntoView(); }
   }
   function handleAction(action, el) {
     if (audio) audio.ui();
@@ -2298,7 +2297,10 @@ function bindPowerTrack() {
         toggleFullscreen();
         break;
       case 'download':
-        openDownloadPage(el);
+        showScreen('download');
+        break;
+      case 'dl-platforms':
+        scrollToPlatforms();
         break;
       case 'close':
         closeScreen('difficulty');

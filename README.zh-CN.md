@@ -24,7 +24,7 @@
 
 ## ⬇ 下载与安装
 
-各平台安装包统一挂在 **[GitHub Releases 页面](https://github.com/XingS117/pro-pool/releases/latest)**，大家可以直接从 GitHub 下载到本地玩。桌面版用 Electron 外壳打包同一份离线单文件游戏，联机时连接与网页版相同的房间服务器。
+各平台安装包统一挂在 **[GitHub Releases 页面](https://github.com/XingS117/pro-pool/releases/latest)**，大家可以直接从 GitHub 下载到本地玩。桌面版用 Electron 外壳打包同一份离线单文件游戏，联机时连接与网页版相同的房间服务器。游戏页面右上角（语言选择旁边）的「下载安装包」按钮会打开站内下载页，可一键下载各平台安装包。
 
 | 平台 | 安装包 | 说明 |
 |---|---|---|
