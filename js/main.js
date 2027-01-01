@@ -180,6 +180,16 @@
         save.settings.lang = next;
         persistSave(save);
       });
+      // 手动切换语言后同步地址栏 ?lang=，刷新/分享时保持一致（?lang= 原本优先于本地存档）
+      try {
+        if (window.history && history.replaceState && /^https?:$/.test(location.protocol)) {
+          var q = new URLSearchParams(location.search);
+          q.set('lang', next);
+          var hash = location.hash || '';
+          if (/lang=/i.test(hash)) hash = '';
+          history.replaceState(null, '', location.pathname + '?' + q.toString() + hash);
+        }
+      } catch (e) {}
     }
     syncDynamicLanguageUI();
     if (!silent) showToast({ text: tr('lang.switched'), type: 'good' });
@@ -1720,7 +1730,7 @@ function bindPowerTrack() {
       if (currentScreen('result')) return;
       if (currentScreen('pause')) { resumeGame(); return; }
       if (currentScreen('difficulty')) { closeScreen('difficulty'); return; }
-      if (currentScreen('levels') || currentScreen('shop') || currentScreen('help') || currentScreen('download')) { showMenu(); return; }
+      if (currentScreen('levels') || currentScreen('shop') || currentScreen('help') || currentScreen('download') || currentScreen('credits') || currentScreen('privacy')) { showMenu(); return; }
       if (game && game.phase !== 'menu' && game.phase !== 'over') openPause();
       return;
     }
@@ -1933,7 +1943,13 @@ function bindPowerTrack() {
     });
     Pool.Net.on('opponent_aim', function (m) {
       if (!currentMatch(m) || m.version < online.version) return;
-      if (game && game.applyRemoteAim) game.applyRemoteAim(m);
+      if (!game || !game.applyRemoteAim) return;
+      var beforeCue = game.getDisplayCue ? game.getDisplayCue() : null;
+      if (game.applyRemoteAim(m)) {
+        var afterCue = game.getDisplayCue ? game.getDisplayCue() : null;
+        // 对手球杆首次同步/变化时刷新 HUD 球杆卡；普通瞄准包不重复刷新整个 HUD。
+        if (afterCue !== beforeCue) refreshHud();
+      }
     });
     Pool.Net.on('auto_reconnecting', function () {
       if (!online.active || game.mode !== 'online' || game.phase === 'over') return;
@@ -2310,6 +2326,12 @@ function bindPowerTrack() {
         break;
       case 'download':
         showScreen('download');
+        break;
+      case 'credits':
+        showScreen('credits');
+        break;
+      case 'privacy':
+        showScreen('privacy');
         break;
       case 'dl-platforms':
         scrollToPlatforms();
@@ -2789,7 +2811,7 @@ function bindPowerTrack() {
     if (!overlay) hideAllScreens();
     var el = $('screen-' + name);
     if (el) el.classList.add('active');
-    if (name === 'download' && el) el.scrollTop = 0;
+    if ((name === 'download' || name === 'credits' || name === 'privacy') && el) el.scrollTop = 0;
     if (name === 'menu') refreshMenu();
     if (name === 'levels') refreshLevels();
     if (name === 'shop') refreshShop();
@@ -2949,13 +2971,14 @@ function bindPowerTrack() {
     }
     $('turn-label').textContent = turnText;
 
-    var cue = s.cue || game.cue;
+    var cue = s.activeCue || s.cue || game.cue;
     if (cue) {
       var cMeta = trCue(cue);
       $('cue-name').textContent = cMeta.name;
       $('cue-stats').textContent = tr('hud.cueStats', { role: cMeta.role, power: Math.round(cue.power * 100), spin: Math.round(cue.spin * 100) },
         cMeta.role + ' · 力量 ' + Math.round(cue.power * 100) + ' · 旋转 ' + Math.round(cue.spin * 100));
       if (cue.id !== lastThumbCueId) updateCueThumb(cue);
+      if (cue.id !== lastCueThemeId) applyCueThemeVars(cue);
     }
 
     updateGuideButton(s.guide);
@@ -3084,18 +3107,21 @@ function bindPowerTrack() {
     var pwr = Math.round((s.power || 0) * 100) / 100;
     var sx = Math.round((s.spinX || 0) * 100) / 100;
     var sy = Math.round((s.spinY || 0) * 100) / 100;
+    var cueId = (s.cue && s.cue.id) || (game.cue && game.cue.id) || null;
     var chg = !!s.charging, bih = !!s.ballInHand, drg = !!s.cueDragging;
     var same = lastAimSent &&
       lastAimSent.ang === ang && lastAimSent.pwr === pwr &&
       lastAimSent.sx === sx && lastAimSent.sy === sy &&
+      lastAimSent.cueId === cueId &&
       lastAimSent.chg === chg && lastAimSent.bih === bih &&
       lastAimSent.drg === drg && lastAimSent.cx === cx && lastAimSent.cy === cy;
     if (same) return;
-    var urgent = !lastAimSent || lastAimSent.chg !== chg || lastAimSent.drg !== drg || lastAimSent.bih !== bih;
+    var urgent = !lastAimSent || lastAimSent.chg !== chg || lastAimSent.drg !== drg || lastAimSent.bih !== bih ||
+      lastAimSent.cueId !== cueId;
     var now = Date.now();
     if (!urgent && now - lastAimSyncAt < 85) return;
     lastAimSyncAt = now;
-    lastAimSent = { ang: ang, pwr: pwr, sx: sx, sy: sy, chg: chg, bih: bih, drg: drg, cx: cx, cy: cy };
+    lastAimSent = { ang: ang, pwr: pwr, sx: sx, sy: sy, cueId: cueId, chg: chg, bih: bih, drg: drg, cx: cx, cy: cy };
     Pool.Net.sendAim(stamp({
       angle: ang,
       power: s.power || 0,
@@ -3105,7 +3131,8 @@ function bindPowerTrack() {
       ballInHand: bih,
       dragging: drg,
       cueX: cx,
-      cueY: cy
+      cueY: cy,
+      cueId: cueId
     }));
   }
 
@@ -3239,7 +3266,17 @@ function bindPowerTrack() {
   function closeSpinPanel() { $('spin-widget').classList.remove('open'); }
 
   /* ---------------------------------- 菜单 / 商店 / 关卡 ---------------------------------- */
-  var lastThumbCueId = null;
+  var lastThumbCueId = null, lastCueThemeId = null;
+  /* 球杆主题色变量供 HUD 力度条球杆皮肤等 CSS 视觉使用：对手回合跟随当前展示的球杆。 */
+  function applyCueThemeVars(cue) {
+    if (!cue || !cue.colors) return;
+    var root = document.documentElement;
+    root.style.setProperty('--cue-butt', cue.colors.butt);
+    root.style.setProperty('--cue-shaft', cue.colors.shaft);
+    root.style.setProperty('--cue-accent', cue.colors.accent);
+    root.style.setProperty('--cue-wrap', cue.colors.wrap || '#24150f');
+    lastCueThemeId = cue.id;
+  }
   function updateCueThumb(cue) {
     if (!cue) return;
     var thumb = $('cue-thumb');
@@ -3258,11 +3295,7 @@ function bindPowerTrack() {
   function syncCueStyle(cue) {
     if (!cue) return;
     if (renderer && renderer.setCue) renderer.setCue(cue.id);
-    var root = document.documentElement;
-    root.style.setProperty('--cue-butt', cue.colors.butt);
-    root.style.setProperty('--cue-shaft', cue.colors.shaft);
-    root.style.setProperty('--cue-accent', cue.colors.accent);
-    root.style.setProperty('--cue-wrap', cue.colors.wrap || '#24150f');
+    applyCueThemeVars(cue);
     updateCueThumb(cue);
     var sc = $('showcase-cue');
     if (sc && Pool.ASSETS && Pool.ASSETS.cues && Pool.ASSETS.cues[cue.id]) {

@@ -182,6 +182,7 @@ js/game.js            规则、回合、犯规、计分与联机状态钩子
 js/main.js            输入、UI 绑定、多语言实时刷新、主循环
 js/net.js + server/   联机客户端与 WebSocket 房间服务
 manifest.webmanifest、sw.js、icon-*.png、apple-touch-icon.png   PWA 安装与离线 Service Worker
+en/index.html         英文静态入口页（英文标题 / OG，内嵌 ../?lang=en）；privacy-en.html 为英文隐私政策
 desktop/              Electron 外壳：Windows / macOS / Linux 安装包（见 desktop/README.md）
 .github/workflows/    Pages 部署 + 桌面安装包构建（Windows · macOS · Linux）
 scripts/              单文件构建、小游戏构建、开源导出
@@ -192,7 +193,7 @@ wechat-minigame/      微信小游戏运行时（保留在完整开发仓库中�
 
 ## 部署你自己的副本
 
-单人挑战、关卡、双人对战、3D 与 6 种语言均可静态托管或直接 `file://` 运行，无需后端。在线模式需将同源 `/pool-ws/` 代理到配套的 Node.js 服务（`server/pool-ws.mjs`）。详见 [部署说明](docs/DEPLOY.md) 和 [网页版隐私说明](privacy.html)。
+单人挑战、关卡、双人对战、3D 与 6 种语言均可静态托管或直接 `file://` 运行，无需后端。在线模式需将同源 `/pool-ws/` 代理到配套的 Node.js 服务（`server/pool-ws.mjs`）。详见 [部署说明](docs/DEPLOY.md)、[网页版隐私说明](privacy.html) 与 [英文隐私政策](privacy-en.html)。
 
 ```html
 <iframe src="/games/pool/index.html" allow="fullscreen" style="width:100%;height:100vh;border:0"></iframe>

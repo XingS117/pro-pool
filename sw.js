@@ -2,7 +2,7 @@
  * 策略：导航请求「网络优先、离线回退缓存」，保证联网时总能拿到最新构建；
  *       同作用域静态资源「缓存优先」；在线对战 WebSocket 与外部请求不拦截。 */
 
-const VERSION = '1.3.0-r3';
+const VERSION = '1.3.0-r4';
 const CACHE = 'pro-pool-v' + VERSION;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
@@ -33,16 +33,20 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.endsWith('/e.gif')) return; // 行为埋点像素（1x1 / 204），不缓存
 
   if (req.mode === 'navigate') {
+    const scopePath = new URL(self.registration.scope).pathname;
+    const isRoot = url.pathname === scopePath || url.pathname === scopePath + 'index.html';
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+            if (isRoot) caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+            else caches.open(CACHE).then((cache) => cache.put(req, copy));
           }
           return res;
         })
-        .catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
+        .catch(() => (isRoot ? caches.match('./index.html') : caches.match(req))
+          .then((hit) => hit || caches.match('./index.html').then((root) => root || caches.match('./'))))
     );
     return;
   }

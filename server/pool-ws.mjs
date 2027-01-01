@@ -24,6 +24,8 @@ const CHAT_COOLDOWN_MS = 1200;        // 自由文字 / A档气泡冷却
 const THROW_COOLDOWN_MS = 2400;       // B档交互飞掷冷却
 const CHAT_MAX_CHARS = 40;            // 单条文本最长字符数
 const AIM_SYNC_MIN_INTERVAL_MS = 35;  // 瞄准状态同步最小间隔（每连接），防止刷消息
+// 球杆外观 id 白名单：与 js/config.js 的 CUE 定义保持一致；未知/非法值一律清洗为 null（客户端再回退缓存或本机球杆）
+const CUE_IDS = Object.freeze(new Set(['oak', 'maple', 'carbon', 'rosewood', 'gold', 'rod', 'pistol', 'wand', 'golf', 'dragon']));
 const TABLE_W = 2.54;                 // 与 js/config.js 的球台尺寸一致，仅用于夹取摆球预览坐标
 const TABLE_H = 1.27;
 const EMOTES_META = Object.freeze({
@@ -44,6 +46,9 @@ function sanitizeChatText(raw) {
     .trim();
   if (!cleaned) return '';
   return Array.from(cleaned).slice(0, CHAT_MAX_CHARS).join('');
+}
+function sanitizeCueId(raw) {
+  return (typeof raw === 'string' && CUE_IDS.has(raw)) ? raw : null;
 }
 
 const LOCAL_BLOCK_RE = /(?:加[vV微]|vx[:：\s]*[a-zA-Z0-9_-]{4,}|微信群|博彩|赌博|赌场|时时彩|外挂|透视挂|卖淫|嫖娼|傻逼|操你妈|妈逼|草泥马|去死吧)/i;
@@ -396,8 +401,10 @@ wss.on('connection', (ws) => {
         // 从确认出杆到本杆结算冻结倒计时，避免滚球期间误触发超时换手。
         room.shooting = true; room.shootingAt = now;
         pauseTurnClock(room);
-        const shot = { type: 'opponent_shot', matchId: room.matchId, version: room.version, angle: m.angle, power: m.power,
-          spinX: m.spinX, spinY: m.spinY, cueX: m.cueX ?? null, cueY: m.cueY ?? null, snapshot: m.snapshot || null };
+        const shot = { type: 'opponent_shot', matchId: room.matchId, version: room.version, seat: ctx.seat,
+          angle: m.angle, power: m.power, spinX: m.spinX, spinY: m.spinY,
+          cueX: m.cueX ?? null, cueY: m.cueY ?? null,
+          cueId: sanitizeCueId(m.cueId), snapshot: m.snapshot || null };
         if (m.snapshot) room.snapshot = m.snapshot;
         room.lastShot = shot;
         room.version++;
@@ -592,13 +599,18 @@ wss.on('connection', (ws) => {
         // 它可能距上一条不足 35ms；若被限流丢掉，客户端去重后不会再补发，等待方就会卡在旧状态
         // （例如对手松开取消蓄力后仍一直显示「对手蓄力中」）。纯数值更新仍按 35ms 限流。
         // 硬下限 4ms 只用于挡住「交替翻转标志」绕过限流刷屏（正常客户端每帧最多发一条）。
-        const flags = (m.charging ? 1 : 0) | (m.ballInHand ? 2 : 0) | (m.dragging ? 4 : 0);
+        const cueId = sanitizeCueId(m.cueId);
+        // 球杆变化与状态标志一样属于关键变化：即使距上一条不足 35ms 也必须放行，
+        // 否则轮换/同步后等待方可能一直沿用旧球杆外观。
+        const flags = ((m.charging ? 1 : 0) | (m.ballInHand ? 2 : 0) | (m.dragging ? 4 : 0)) + '|' + (cueId || '');
         const gap = now - (ws._lastAimAt || 0);
         if (gap < AIM_SYNC_MIN_INTERVAL_MS && (flags === ws._lastAimFlags || gap < 4)) break;
+        const other = room.seats[1 - ctx.seat];
+        // 只有真正转发后才记录限流时间戳：对手掉线期间发送的消息不计入，
+        // 否则重连后第一条补发的瞄准状态可能被误限流丢掉。
+        if (!other || !other.connected) break;
         ws._lastAimAt = now;
         ws._lastAimFlags = flags;
-        const other = room.seats[1 - ctx.seat];
-        if (!other || !other.connected) break;
         const num = (v, lo, hi, fb) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fb;
         // Shift 微调可让客户端角度跨过 ±π：越界时规范到 (-π, π] 再转发，界内保持原值不引入浮点误差
         let angle = (typeof m.angle === 'number' && isFinite(m.angle)) ? m.angle : 0;
@@ -618,6 +630,7 @@ wss.on('connection', (ws) => {
           dragging: !!m.dragging,
           cueX: hasCoord ? num(m.cueX, 0, TABLE_W, 0) : null,
           cueY: hasCoord ? num(m.cueY, 0, TABLE_H, 0) : null,
+          cueId,
           ts: now
         });
         break;

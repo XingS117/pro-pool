@@ -14,11 +14,19 @@ Upload `dist/pro-pool.html` as `index.html` to any static host:
 - nginx / Apache / Caddy static directory
 - Object storage + CDN (S3, OSS, COS…) with static website hosting
 
-The file inlines its CSS and JS. Offline modes also work directly from disk (`file://`). Publish `privacy.html` alongside the game.
+The file inlines its CSS and JS. Offline modes also work directly from disk (`file://`). Publish `privacy.html` and the English policy `privacy-en.html` alongside the game.
+
+### English landing page and social images
+
+- `en/index.html` is a static English entry page (English `<title>`, description, Open Graph/Twitter tags, JSON-LD, canonical `/games/pool/en/`, hreflang alternates). It embeds the game in a full-viewport iframe pointing at `../?lang=en`, so it keeps working under any sub-path (`/games/pool/en/` on the official site, `/pro-pool/en/` on GitHub Pages). Publish it as `<game dir>/en/index.html`; the game's own `index.html` links to it via `<link rel="alternate" hreflang="en">` and `og:locale:alternate`.
+- The wrapper relies on the framed game page being embeddable by its own origin. The official `/games/pool/` location currently sends no `X-Frame-Options`/`frame-ancestors`; if a host adds `X-Frame-Options: DENY` or CSP `frame-ancestors 'none'` to the game URL, relax it to same-origin (`frame-ancestors 'self'`, no `X-Frame-Options: DENY`) or drop `en/index.html` and use the root page with `?lang=en`.
+- Social preview images: keep `og-cover-pool.png` (Chinese, 1200×630) next to `index.html`; upload `og-cover-pool-en.png` (English, 1200×630, repo: `docs/assets/og-cover-pool-en.png`) to the same directory (`/games/pool/og-cover-pool-en.png`), referenced by `en/index.html`.
+- Switching language in-game updates the page URL to `?lang=<code>` (via `history.replaceState`), so a reload or shared link keeps the chosen language.
+- Third-party HTML portals (itch.io, etc.) can host the same single-file build as `index.html` at the archive root; the store cover, screenshots and English store copy are packaging assets kept outside the runtime files.
 
 ### Optional PWA (installable / offline on phones)
 
-To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` and `apple-touch-icon.png` (repository root) next to `index.html`. The page registers the service worker only on `xingshuwen.com` and `*.github.io` hosts — adjust the host check in `index.html` if you self-host elsewhere. Serve `.webmanifest` as `application/manifest+json` and `sw.js` with `Cache-Control: no-cache` (the worker itself is network-first for HTML, cache-first for the app shell).
+To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` and `apple-touch-icon.png` (repository root) next to `index.html`. The page registers the service worker only on `xingshuwen.com` and `*.github.io` hosts — adjust the host check in `index.html` if you self-host elsewhere. Serve `.webmanifest` as `application/manifest+json` and `sw.js` with `Cache-Control: no-cache` (the worker itself is network-first for HTML, cache-first for the app shell; bump `VERSION` in `sw.js` whenever shell assets change — currently `1.3.0-r4`).
 
 ### Desktop installers
 
@@ -26,9 +34,11 @@ To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanif
 
 ## Option B — source tree
 
-For an unbundled site, copy only `index.html`, `privacy.html`, `css/` and `js/`
-into a clean static directory. Do not expose the repository root, `server/`,
-tests or internal deployment files. The offline modes need no backend or database.
+For an unbundled site, copy only `index.html`, `en/index.html`, `privacy.html`,
+`privacy-en.html`, `css/` and `js/` into a clean static directory (add the PWA
+files and `og-cover-*.png` from the list above if wanted). Do not expose the
+repository root, `server/`, tests or internal deployment files. The offline
+modes need no backend or database.
 
 ## Requirements & notes
 

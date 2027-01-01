@@ -224,6 +224,58 @@ check('本机回合（出杆方）渲染态与旧版一致：完整辅助线 + �
   assert.equal(rp.aim.remoteBallInHand, false);
 });
 
+check('对手球杆：对手回合按同步的 cueId 渲染对手球杆，不改变本机装备', () => {
+  const g = online(1);
+  g.cue = g.findCue('dragon');                 // 本机乙使用神龙
+  g.aimAngle = g.aimTargetAngle = 1.234;       // 本机旧角度
+  assert.equal(g.applyRemoteAim(aimPacket({ angle: 0.4, power: 0.5, cueId: 'maple', seat: 0 })), true);
+  assert.equal(g.remoteAim.cueId, 'maple');
+  const r = g.getRenderState();
+  assert.equal(r.cue.id, 'maple', '等待方渲染的是甲使用的枫木球杆');
+  assert.equal(r.aim.cueAim, g.findCue('maple').aim, '辅助线参数跟随甲的球杆');
+  assert.equal(r.aim.isOpponent, true);
+  assert.equal(g.getState().activeCue.id, 'maple', 'HUD 当前球杆同步为甲正在使用的球杆');
+  assert.equal(g.getState().cue.id, 'dragon', '本机装备字段不被远端覆盖');
+  assert.equal(g.cue.id, 'dragon', '本机实际出杆球杆不被远端覆盖');
+  assert.equal(g.aimAngle, 1.234, '本机瞄准状态不被远端污染');
+});
+
+check('对手球杆：旧版缺省/非法 cueId 回退，不产生非法外观；合法值可更新', () => {
+  const g = online(1);
+  g.cue = g.findCue('dragon');
+  assert.equal(g.applyRemoteAim(aimPacket({ cueId: 'unknown-cue', seat: 0 })), true);
+  assert.equal(g.remoteAim.cueId, null, '非法 id 被忽略');
+  let r = g.getRenderState();
+  assert.equal(r.cue.id, 'dragon', '未知对手球杆回退为本机球杆（旧版兼容）');
+  assert.equal(r.aim.cueAim, g.findCue('dragon').aim);
+  assert.equal(g.applyRemoteAim(aimPacket({ cueId: 'maple', seat: 0 })), true);
+  assert.equal(g.getRenderState().cue.id, 'maple');
+  assert.equal(g.getState().activeCue.id, 'maple');
+  // 后续包未携带 cueId（如旧版或异常包）不闪回本机球杆
+  assert.equal(g.applyRemoteAim(aimPacket({ angle: 0.8, seat: 0 })), true);
+  assert.equal(g.remoteAim.cueId, 'maple', '缺失字段保留上次合法球杆');
+  assert.equal(g.getRenderState().cue.id, 'maple');
+  // 之后非法值也不能覆盖上次合法值
+  assert.equal(g.applyRemoteAim(aimPacket({ cueId: 'bad id!', seat: 0 })), true);
+  assert.equal(g.remoteAim.cueId, 'maple');
+});
+
+check('对手球杆：出杆回放的球杆与回合切换后本机球杆正确切换', () => {
+  const g = online(1);
+  g.cue = g.findCue('dragon');
+  // 即使没有先收到 aim_sync（例如极快出杆/直接重连），shot 包里的 cueId 也要生效
+  assert.equal(g.applyRemoteShot({ angle: 0.2, power: 0.5, spinX: 0, spinY: 0, cueId: 'gold', snapshot: g.exportState() }), true);
+  assert.equal(g.phase, 'shooting');
+  assert.equal(g.activePlayer, 0);
+  assert.equal(g.getRenderState().cue.id, 'gold', '对手滚球/随挥阶段仍用对手球杆');
+  assert.equal(g.getState().activeCue.id, 'gold');
+  // 回合切回本机：立即恢复本机球杆
+  g.applyState({ ...g.exportState(), activePlayer: 1, moving: false });
+  assert.equal(g.phase, 'aim');
+  assert.equal(g.getRenderState().cue.id, 'dragon');
+  assert.equal(g.getState().activeCue.id, 'dragon');
+});
+
 check('_onlinePaused / _awaitingSync 期间不展示对手瞄准（与遮罩一致）', () => {
   const g = online(1);
   g.applyRemoteAim(aimPacket({ angle: 0.9 }));
@@ -240,6 +292,34 @@ check('_onlinePaused / _awaitingSync 期间不展示对手瞄准（与遮罩一�
   assert.equal(r.aim.isOpponent, false);
   g._onlinePaused = false;
   assert.equal(g.getRenderState().aim.visible, true);
+});
+
+check('出杆 strike 事件携带出手者球杆与本杆真实参数（3D 随挥不依赖残留瞄准帧）', () => {
+  const g = online(1);
+  g.cue = g.findCue('dragon');
+  g.applyRemoteAim(aimPacket({ angle: 0.9, cueId: 'maple', seat: 0 }));
+  g.activePlayer = 0; g.phase = 'shooting';
+  g.shotCtx = { angle: 0.35, spinX: 0.4, spinY: -0.25, power: 0.7, potted: [], railBalls: {} };
+  const seen = [];
+  g.renderer = { handleEvent: (e) => seen.push(e) };
+  g.handlePhysicsEvent({ type: 'strike', ball: { x: 0.5, y: 0.5, vx: 1, vy: 0 }, power: 0.7 });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].cueId, 'maple', '随挥用对手球杆');
+  assert.equal(seen[0].angle, 0.35, '真实出杆角度');
+  assert.equal(seen[0].spinX, 0.4);
+  assert.equal(seen[0].spinY, -0.25);
+  assert.equal(seen[0].isOpponent, true, '对手出杆按半透明对手样式播放');
+  // 本机出杆：isOpponent=false，用本机球杆
+  const mine = online(0);
+  mine.cue = mine.findCue('dragon');
+  mine.activePlayer = 0; mine.phase = 'shooting';
+  mine.shotCtx = { angle: -0.2, spinX: 0, spinY: 0, power: 0.5, potted: [], railBalls: {} };
+  const mineSeen = [];
+  mine.renderer = { handleEvent: (e) => mineSeen.push(e) };
+  mine.handlePhysicsEvent({ type: 'strike', ball: { x: 0.5, y: 0.5, vx: 1, vy: 0 }, power: 0.5 });
+  assert.equal(mineSeen[0].cueId, 'dragon');
+  assert.equal(mineSeen[0].isOpponent, false);
+  assert.equal(mineSeen[0].angle, -0.2);
 });
 
 console.log('=== 在线对战 对手实时状态 Game 层测试 ===');

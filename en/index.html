@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070a08">
+<meta name="description" content="Play realistic 3D 8-ball pool right in your browser—no downloads, no sign-up, no ads. Authentic physics for spin, friction, and collisions across AI matches, local 2P, online multiplayer, and 12 challenge levels.">
+<meta name="keywords" content="online pool, 8-ball, billiards, 3D pool game, browser game, free pool game, multiplayer pool, html5 pool, PRO POOL">
+<meta property="og:title" content="PRO POOL · Play 8-Ball Billiards Online">
+<meta property="og:description" content="True billiard physics with top/back/side spin, 4 AI tiers, online multiplayer with live chat & emotes, and 12 puzzle challenges.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PRO POOL">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:locale:alternate" content="zh_TW">
+<meta property="og:locale:alternate" content="ja_JP">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:url" content="https://www.xingshuwen.com/games/pool/en/">
+<meta property="og:image" content="https://www.xingshuwen.com/games/pool/og-cover-pool-en.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PRO POOL — 3D 8-ball billiards in your browser">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PRO POOL · Play 8-Ball Billiards Online">
+<meta name="twitter:description" content="True billiard physics with top/back/side spin, 4 AI tiers, online multiplayer with live chat & emotes, and 12 puzzle challenges.">
+<meta name="twitter:image" content="https://www.xingshuwen.com/games/pool/og-cover-pool-en.png">
+<meta name="author" content="XingS117">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="https://www.xingshuwen.com/games/pool/en/">
+<link rel="alternate" hreflang="en" href="https://www.xingshuwen.com/games/pool/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://www.xingshuwen.com/games/pool/">
+<link rel="alternate" hreflang="zh-TW" href="https://www.xingshuwen.com/games/pool/?lang=zh-TW">
+<link rel="alternate" hreflang="ja" href="https://www.xingshuwen.com/games/pool/?lang=ja">
+<link rel="alternate" hreflang="ko" href="https://www.xingshuwen.com/games/pool/?lang=ko">
+<link rel="alternate" hreflang="es" href="https://www.xingshuwen.com/games/pool/?lang=es">
+<link rel="alternate" hreflang="x-default" href="https://www.xingshuwen.com/games/pool/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"PRO POOL","alternateName":"一杆入袋","url":"https://www.xingshuwen.com/games/pool/en/","description":"Play realistic 3D 8-ball pool in your browser: authentic physics for spin, friction and collisions, 4 AI tiers, local 2-player, online multiplayer with chat and emotes, 12 challenge levels and 10 cues. Free, no ads, no sign-up, 6 languages, desktop and mobile.","genre":["Sports","Casual","Billiards"],"gamePlatform":"Web browser","applicationCategory":"GameApplication","operatingSystem":"Web","isAccessibleForFree":true,"inLanguage":["en","zh-CN","zh-TW","ja","ko","es"],"image":"https://www.xingshuwen.com/games/pool/og-cover-pool-en.png","keywords":"online pool, 8-ball, billiards, 3D pool, browser game, multiplayer pool","author":{"@type":"Person","name":"XingS117","url":"https://github.com/XingS117"},"publisher":{"@type":"Person","name":"XingS117","url":"https://github.com/XingS117"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Ccircle%20cx='32'%20cy='32'%20r='30'%20fill='%230d0f0d'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='28.5'%20fill='none'%20stroke='%23c8a45f'%20stroke-width='2'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='13'%20fill='%23f2ede2'/%3E%3Ctext%20x='32'%20y='38'%20text-anchor='middle'%20font-family='Georgia,serif'%20font-size='18'%20font-weight='700'%20fill='%2312100d'%3E8%3C/text%3E%3C/svg%3E">
+<title>PRO POOL · Free Online 8-Ball Billiards (Desktop &amp; Mobile)</title>
+<style>
+html, body { margin: 0; height: 100%; background: #070a08; overflow: hidden; }
+#pool-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #070a08; }
+.fallback { color: #f2ede2; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; padding: 32px; line-height: 1.7; }
+.fallback a { color: #e2c079; }
+</style>
+</head>
+<body>
+<iframe id="pool-frame" src="../?lang=en" title="PRO POOL — Free Online 8-Ball Billiards" allow="fullscreen; autoplay" allowfullscreen></iframe>
+<noscript>
+  <div class="fallback">
+    <h1>PRO POOL · Free Online 8-Ball Billiards</h1>
+    <p>JavaScript is required to play. <a href="../?lang=en">Open the game</a> · <a href="../privacy-en.html">Privacy Policy</a></p>
+  </div>
+</noscript>
+<script>
+(function () {
+  var frame = document.getElementById('pool-frame');
+  if (!frame) return;
+  window.addEventListener('load', function () {
+    try { frame.focus(); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>

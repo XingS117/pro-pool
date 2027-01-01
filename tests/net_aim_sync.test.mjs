@@ -55,10 +55,10 @@ try {
   ok('v2 房间开局带 matchId 且先手为座位 0', !!matchId && sa.seat === 0 && sa.version === 0, JSON.stringify(sa));
 
   // 1) 回合方 aim_sync → 只转发给对手，字段完整
-  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.5, power: 0.42, spinX: 0.25, spinY: -0.5, charging: false, ballInHand: false, dragging: false, cueX: 0.7, cueY: 0.635 });
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.5, power: 0.42, spinX: 0.25, spinY: -0.5, charging: false, ballInHand: false, dragging: false, cueX: 0.7, cueY: 0.635, cueId: 'maple' });
   const got = await B.next(m => m.type === 'opponent_aim');
   ok('回合方 aim_sync 转发给对手', !got._timeout && got.seat === 0 && got.matchId === matchId && got.version === 0 && typeof got.ts === 'number', JSON.stringify(got));
-  ok('转发字段完整且数值原样保留', got.angle === 0.5 && got.power === 0.42 && got.spinX === 0.25 && got.spinY === -0.5 && got.charging === false && got.ballInHand === false && got.dragging === false && got.cueX === 0.7 && got.cueY === 0.635, JSON.stringify(got));
+  ok('转发字段完整且数值原样保留', got.angle === 0.5 && got.power === 0.42 && got.spinX === 0.25 && got.spinY === -0.5 && got.charging === false && got.ballInHand === false && got.dragging === false && got.cueX === 0.7 && got.cueY === 0.635 && got.cueId === 'maple', JSON.stringify(got));
   await sleep(60);
   ok('发送方不会收到自己的瞄准状态', A.drain(m => m.type === 'opponent_aim').length === 0);
 
@@ -116,6 +116,29 @@ try {
   const clamp2 = await B.next(m => m.type === 'opponent_aim');
   ok('非数值输入回落为安全默认值', !clamp2._timeout && clamp2.angle === 0 && clamp2.power === 0 && clamp2.spinX === 0 && clamp2.spinY === 0 && clamp2.cueX === null && clamp2.cueY === null, JSON.stringify(clamp2));
 
+  // 5b) 对手球杆外观 cueId：合法 id 转发，非法/超长值清洗为 null，避免注入任意字符串
+  await sleep(60);
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.45, power: 0.2, cueId: 'dragon' });
+  const cueOk = await B.next(m => m.type === 'opponent_aim');
+  ok('合法 cueId 原样转发给对手', !cueOk._timeout && cueOk.cueId === 'dragon', JSON.stringify(cueOk));
+  // 球杆变化属于关键变化：即使紧跟在上一帧之后（<35ms）也要立即转发，不能被限流吞掉
+  await sleep(8);
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.455, power: 0.2, cueId: 'maple' });
+  const cueSwitch = await B.next(m => m.type === 'opponent_aim');
+  ok('35ms 内切换球杆 cueId 仍立即转发', !cueSwitch._timeout && cueSwitch.cueId === 'maple' && cueSwitch.angle === 0.455, JSON.stringify(cueSwitch));
+  await sleep(60);
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.456, power: 0.2, cueId: 'fakecue' });
+  const cueUnknown = await B.next(m => m.type === 'opponent_aim');
+  ok('非白名单但格式合法的 cueId 也被清洗为 null', !cueUnknown._timeout && cueUnknown.cueId === null, JSON.stringify(cueUnknown));
+  await sleep(60);
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.46, power: 0.2, cueId: '<img src=x onerror=1>' });
+  const cueBad = await B.next(m => m.type === 'opponent_aim');
+  ok('非法 cueId 被清洗为 null', !cueBad._timeout && cueBad.cueId === null, JSON.stringify(cueBad));
+  await sleep(60);
+  A.send({ type: 'aim_sync', matchId, version: 0, angle: 0.47, power: 0.2, cueId: 'x'.repeat(25) });
+  const cueLong = await B.next(m => m.type === 'opponent_aim');
+  ok('超长 cueId 被清洗为 null', !cueLong._timeout && cueLong.cueId === null, JSON.stringify(cueLong));
+
   // 6) 暂停期间丢弃；恢复后继续转发
   await sleep(60);
   A.send({ type: 'pause_state', paused: true });
@@ -134,10 +157,11 @@ try {
 
   // 7) 出杆后滚球结算期间丢弃；结算换手后由新出杆方（座位 1）接管
   await sleep(60);
-  A.send({ type: 'shot', matchId, version: 0, angle: 0.3, power: 0.6, spinX: 0, spinY: 0, snapshot: still(0) });
+  A.send({ type: 'shot', matchId, version: 0, angle: 0.3, power: 0.6, spinX: 0, spinY: 0, cueId: 'carbon', snapshot: still(0) });
   const acc = await A.next(m => m.type === 'shot_accepted', 1000);
   ok('出杆被接受并递增版本', !acc._timeout && acc.version === 1, JSON.stringify(acc));
-  await B.next(m => m.type === 'opponent_shot');
+  const oppShot = await B.next(m => m.type === 'opponent_shot');
+  ok('出杆转发携带合法 cueId 与服务端座位号', oppShot.cueId === 'carbon' && oppShot.seat === 0, JSON.stringify(oppShot));
   A.send({ type: 'aim_sync', matchId, version: 1, angle: 0.7, power: 0.5 });
   ok('滚球结算期间 aim_sync 被丢弃', (await B.next(m => m.type === 'opponent_aim', 220))._timeout === true);
   A.send({ type: 'settle', matchId, version: 1, snapshot: still(1) });

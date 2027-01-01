@@ -128,6 +128,8 @@
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
     this.remoteAim = null;
+    // 在线对战：记录各座位最近一次同步来的球杆外观，用于对手回合正确渲染其球杆。
+    this._seatCues = [null, null];
     this.cuePreview = null;
     // 自由球放好之后还能再抓起来调整；cueDragging 表示正被手指/鼠标拖着
     this.ballReAdjust = false;
@@ -196,6 +198,28 @@
 
   Game.prototype.isCueOwned = function (id) {
     return (this.save.ownedCues || []).indexOf(id) >= 0;
+  };
+
+  /* 只接受本地配置中真实存在的球杆 id，避免远端任意字符串污染渲染/状态。 */
+  Game.prototype.normalizeCueId = function (id) {
+    if (typeof id !== 'string') return null;
+    for (var i = 0; i < C.cues.length; i++) if (C.cues[i].id === id) return id;
+    return null;
+  };
+
+  /* 在线对战当前应展示的球杆：轮到对手时优先使用对手同步来的球杆，
+     未收到（旧版客户端/首包前）再回退到本机球杆，保持兼容。 */
+  Game.prototype.getDisplayCue = function () {
+    if (this.mode === 'online' && typeof this.onlineSeat === 'number' &&
+        (this.phase === 'aim' || this.phase === 'shooting') && this.activePlayer !== this.onlineSeat) {
+      var remoteSeat = 1 - this.onlineSeat;
+      var cueId = (this.remoteAim && this.remoteAim.cueId) ||
+        (this._seatCues && this._seatCues[remoteSeat]) || null;
+      if (cueId) {
+        for (var i = 0; i < C.cues.length; i++) if (C.cues[i].id === cueId) return C.cues[i];
+      }
+    }
+    return this.cue || C.cues[0];
   };
 
   Game.prototype.canBuyCue = function (id) {
@@ -387,6 +411,7 @@
     this.onlineMatchId = null;
     this._suppressNet = false;
     this.remoteAim = null;
+    this._seatCues = [null, null];
     this.time = 0;
     this.breakShot = true;
     this.openTable = true;
@@ -508,6 +533,7 @@
     this.breakFoulChoice = false;
     this.breakEightChoice = false;
     this.remoteAim = null;
+    this._seatCues = [null, null];
     this.cuePreview = null;
     this.ballReAdjust = false;
     this.cueDragging = false;
@@ -515,7 +541,6 @@
     this.matchResult = null;
     this.levelResult = null;
     this.ai = { stage: 'idle', t: 0, plan: null };
-    this.remoteAim = null;
     try { this.world = this.buildDemoWorld(); } catch (e) { this.world = null; }
     this.emit('menu', this.getState());
   };
@@ -762,6 +787,14 @@
     if (!p || !this.world) return false;
     if (p.snapshot && !this.applyState(p.snapshot)) return false;
     if (this.phase !== 'aim') return false;
+    if (this.mode === 'online' && typeof this.onlineSeat === 'number') {
+      var shooterSeat = (p.seat === 0 || p.seat === 1) ? p.seat
+        : (p.snapshot && typeof p.snapshot.activePlayer === 'number' ? p.snapshot.activePlayer : this.activePlayer);
+      var shotCueId = this.normalizeCueId(p.cueId);
+      if (shotCueId && (shooterSeat === 0 || shooterSeat === 1) && shooterSeat !== this.onlineSeat) {
+        this._seatCues[shooterSeat] = shotCueId;
+      }
+    }
     this.remoteAim = null;
     this.aimAngle = this.aimTargetAngle = p.angle;
     this._aimSnap = null;
@@ -780,6 +813,15 @@
     var sy = (typeof m.spinY === 'number' && isFinite(m.spinY)) ? U.clamp(m.spinY, -1, 1) : 0;
     var hasCoord = typeof m.cueX === 'number' && isFinite(m.cueX) && typeof m.cueY === 'number' && isFinite(m.cueY);
     var first = !prev || !prev.active;
+    // 对手球杆：按座位记住最近一次合法同步值；缺失/非法字段保留上一次，
+    // 以便旧版客户端不带 cueId 时仍维持原有回退行为。
+    var msgSeat = (m.seat === 0 || m.seat === 1) ? m.seat : -1;
+    if (msgSeat >= 0 && typeof this.onlineSeat === 'number' && msgSeat === this.onlineSeat) msgSeat = -1;
+    var msgCueId = this.normalizeCueId(m.cueId);
+    var cueId = msgCueId ||
+      (prev && prev.cueId) ||
+      (msgSeat >= 0 && this._seatCues ? this._seatCues[msgSeat] : null) || null;
+    if (msgCueId && msgSeat >= 0 && this._seatCues) this._seatCues[msgSeat] = msgCueId;
     this.remoteAim = {
       active: true,
       angle: first ? ang : prev.angle,
@@ -793,6 +835,7 @@
       dragging: !!m.dragging,
       cueX: hasCoord ? m.cueX : null,
       cueY: hasCoord ? m.cueY : null,
+      cueId: cueId,
       updatedAt: Date.now()
     };
     // 对手摆自由球时把预览位置借给渲染层（只读展示，不改本机真实母球）；
@@ -831,7 +874,7 @@
     }
     if (this.mode === 'online' && this.onLocalShot({
       angle: this.aimAngle, power: shotPower, spinX: sx, spinY: sy,
-      cueX: cue.x, cueY: cue.y, snapshot: this.exportState()
+      cueX: cue.x, cueY: cue.y, cueId: cdef.id, snapshot: this.exportState()
     }) === false) return false;
     this.executeShot(shotPower, sx, sy, power);
     return true;
@@ -1242,6 +1285,16 @@
   Game.prototype.handlePhysicsEvent = function (evt) {
     var ctx = this.shotCtx;
     if (!ctx) return;
+    // 出杆瞬间的 3D 随挥动画沿用出手者的球杆与本杆真实参数（含对手回合回放），
+    // 不依赖上一帧残留的本机瞄准姿态。
+    if (evt.type === 'strike') {
+      var strikeCue = this.getDisplayCue();
+      if (strikeCue && strikeCue.id) evt.cueId = strikeCue.id;
+      evt.angle = ctx.angle;
+      evt.spinX = ctx.spinX;
+      evt.spinY = ctx.spinY;
+      evt.isOpponent = !!(this.mode === 'online' && typeof this.onlineSeat === 'number' && this.activePlayer !== this.onlineSeat);
+    }
     if (evt.type === 'ball-hit') {
       var a = evt.a, b = evt.b;
       if (!ctx.firstHitId && a && b) {
@@ -2110,6 +2163,7 @@
       charging: this.charging,
       aimAngle: this.aimAngle,
       cue: this.cue,
+      activeCue: this.getDisplayCue(),
       cueOwned: this.isCueOwned(this.cue.id),
       totalStars: this.totalStars(),
       coins: this.save.coins || 0,
@@ -2150,6 +2204,7 @@
     var targetIds = this.world ? this.getTargetIds(active) : [];
     // 开台阶段不把全部 14 颗球都高亮，避免视觉噪声；分组后/关卡再显示合法目标光环
     var highlightIds = this.mode === 'level' || (active && active.group) ? targetIds : [];
+    var displayCue = this.getDisplayCue();
     var cueBall = this.world && this.world.getBall('cue');
     var cueVelocity = cueBall ? Math.sqrt(cueBall.vx * cueBall.vx + cueBall.vy * cueBall.vy) : 0;
     var spinDirection = cueVelocity > 0.03 && cueBall
@@ -2175,7 +2230,7 @@
         kitchenOnly: !!this.kitchenOnly,
         ballReAdjust: this.ballReAdjust,
         cueDragging: this.cueDragging,
-        cueAim: this.cue ? this.cue.aim : 1,
+        cueAim: displayCue ? displayCue.aim : 1,
         illegal: (aimVisible && !remoteTurn) ? this.getAimIllegal() : null,
         cuePreview: this.cuePreview ? { x: this.cuePreview.x, y: this.cuePreview.y } : null
       },
@@ -2185,7 +2240,7 @@
       remaining: this.mode === 'level' ? this.activeObjectCount() : targetIds.length,
       time: this.time,
       banner: null,
-      cue: this.cue,
+      cue: displayCue,
       aiThinking: thinking,
       level: this.level
     };

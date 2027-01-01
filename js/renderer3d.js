@@ -1661,18 +1661,21 @@
         : (pose ? pose.angle : 0);
       var spwr = clamp(typeof evt.power === 'number' ? evt.power : (pose ? pose.power : 0.45), 0.05, 1);
       var pull = pose && pose.valid ? Math.max(pose.power, spwr * 0.42) : spwr * 0.55;
+      // 出杆事件自带真实角度/旋转/敌我标记时以其为准，避免没有对手瞄准帧时
+      // 随挥动画误用上一帧残留的本机瞄准姿态与不透明度。
+      var hasEvtAngle = typeof evt.angle === 'number' && isFinite(evt.angle);
       this._cueAnim = {
         active: true,
         t: 0,
-        cueId: (pose && pose.cueId) || this._activeCueId || 'oak',
-        x: pose && pose.valid ? pose.cueX : bx,
-        y: pose && pose.valid ? pose.cueY : by,
-        angle: pose && pose.valid ? pose.angle : spdAng,
-        spinX: pose ? pose.spinX : 0,
-        spinY: pose ? pose.spinY : 0,
+        cueId: evt.cueId || (pose && pose.cueId) || this._activeCueId || 'oak',
+        x: bx,
+        y: by,
+        angle: hasEvtAngle ? evt.angle : (pose && pose.valid ? pose.angle : spdAng),
+        spinX: typeof evt.spinX === 'number' && isFinite(evt.spinX) ? evt.spinX : (pose ? pose.spinX : 0),
+        spinY: typeof evt.spinY === 'number' && isFinite(evt.spinY) ? evt.spinY : (pose ? pose.spinY : 0),
         gap0: 0.035 + pull * 0.20,
         power: spwr,
-        isOpponent: !!(pose && pose.isOpponent)
+        isOpponent: typeof evt.isOpponent === 'boolean' ? evt.isOpponent : !!(pose && pose.isOpponent)
       };
       this._dirtyFrames = Math.max(this._dirtyFrames, 4);
       return;

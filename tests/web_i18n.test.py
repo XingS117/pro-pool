@@ -134,6 +134,39 @@ with sync_playwright() as p:
     pg.click('#screen-help [data-action="back"]')
     pg.wait_for_timeout(120)
 
+    # Credits & Privacy pages: reachable from menu, zero CJK in English, external links intact, Esc/Back return
+    pg.click('.menu-sub-actions [data-action="credits"]')
+    pg.wait_for_timeout(120)
+    credits_txt = pg.evaluate("() => document.getElementById('screen-credits').innerText")
+    credits_links = pg.evaluate("() => [...document.querySelectorAll('#screen-credits a')].map(a => a.getAttribute('href'))")
+    check("credits screen in en opens with no CJK and source links",
+          not re.search(r"[\u4e00-\u9fff]", credits_txt) and len(credits_links) == 5
+          and all('directory.audio' in h for h in credits_links[:4])
+          and 'github.com/XingS117/pro-pool' in credits_links[4],
+          (credits_txt[:160], credits_links))
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(120)
+    check("Esc closes credits back to menu",
+          pg.evaluate("() => document.getElementById('screen-menu').classList.contains('active') && !document.getElementById('screen-credits').classList.contains('active')"))
+    pg.click('.menu-sub-actions [data-action="privacy"]')
+    pg.wait_for_timeout(120)
+    priv_txt = pg.evaluate("() => document.getElementById('screen-privacy').innerText")
+    priv_links = pg.evaluate("() => [...document.querySelectorAll('#screen-privacy a')].map(a => a.getAttribute('href'))")
+    check("privacy screen in en opens with no CJK and full policy links",
+          not re.search(r"[\u4e00-\u9fff]", priv_txt)
+          and 'https://www.xingshuwen.com/games/pool/privacy.html' in priv_links
+          and 'https://www.xingshuwen.com/games/pool/privacy-en.html' in priv_links
+          and 'mailto:pool-support@xingshuwen.com' in priv_links,
+          (priv_txt[:160], priv_links))
+    pg.click('#screen-privacy [data-action="back"]')
+    pg.wait_for_timeout(120)
+    pg.click('.menu-sub-actions [data-action="privacy"]')
+    pg.wait_for_timeout(120)
+    pg.keyboard.press('Escape')
+    pg.wait_for_timeout(120)
+    check("Esc closes privacy back to menu",
+          pg.evaluate("() => document.getElementById('screen-menu').classList.contains('active') && !document.getElementById('screen-privacy').classList.contains('active')"))
+
     # Start Solo AI match in English, inspect HUD + Spin panel
     pg.click('[data-action="solo"]')
     pg.wait_for_timeout(120)
@@ -291,6 +324,33 @@ with sync_playwright() as p:
 
         ctx_h.close()
         ctx_g.close()
+
+        # 4b) Language switch over http(s) writes ?lang= into the URL, so reload/share keeps it
+        ctx_u = browser.new_context(viewport={"width": 1280, "height": 800}, locale="en-US")
+        pu = ctx_u.new_page()
+        attach_errors(pu, "url-sync")
+        pu.goto(pool_srv.url + "?lang=ja", wait_until="load")
+        pu.wait_for_function("() => !!(window.__PROPOOL__ && window.__PROPOOL__.game)")
+        pu.click("#btn-lang-menu")
+        pu.wait_for_timeout(150)
+        pu.click('[data-lang-code="en"]')
+        pu.wait_for_function("() => location.search === '?lang=en'")
+        pu.reload(wait_until="load")
+        pu.wait_for_function("() => !!(window.__PROPOOL__ && window.__PROPOOL__.game)")
+        url_state = pu.evaluate("() => ({lang: Pool.I18n.getLang(), search: location.search, html: document.documentElement.lang})")
+        check("language switch syncs ?lang= and survives reload",
+              url_state["lang"] == "en" and url_state["search"] == "?lang=en" and url_state["html"] == "en", url_state)
+        # Entering via #lang= and switching replaces the hash with ?lang= (stale hash dropped)
+        pu.goto(pool_srv.url + "#lang=es", wait_until="load")
+        pu.wait_for_function("() => document.documentElement.lang === 'es'")
+        pu.click("#btn-lang-menu")
+        pu.wait_for_timeout(150)
+        pu.click('[data-lang-code="ko"]')
+        pu.wait_for_function("() => location.search === '?lang=ko'")
+        hash_state = pu.evaluate("() => ({lang: Pool.I18n.getLang(), search: location.search, hash: location.hash})")
+        check("switching from #lang= entry writes ?lang= and clears hash",
+              hash_state["lang"] == "ko" and hash_state["search"] == "?lang=ko" and hash_state["hash"] == "", hash_state)
+        ctx_u.close()
     finally:
         pool_srv.close()
 

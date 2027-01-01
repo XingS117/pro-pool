@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Privacy Policy · PRO POOL</title>
+  <style>body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:760px;margin:0 auto;padding:32px 20px;line-height:1.8;color:#222;background:#faf9f6}h1{font-size:24px}h2{font-size:18px;margin-top:28px}p,li{font-size:15px}.lang{font-size:14px;color:#555}</style>
+</head>
+<body>
+  <h1>PRO POOL · Privacy Policy</h1>
+  <p class="lang">Language / 语言：English · <a href="privacy.html">简体中文</a></p>
+  <p>Last updated: December 26, 2026. Scope: the WeChat mini-game “一杆入袋 PRO POOL” and the web version of the same name. This game offers no cash top-ups, withdrawals, or virtual-currency exchange, shows no ads, and does not collect sensitive personal information such as contacts, photos, location, or precise device identifiers.</p>
+
+  <h2>1. Local Saves and Game Progress</h2>
+  <p>Progress for solo matches, challenge levels, local two-player games, cues, and emotes is stored on your own device (local cache in the WeChat mini-game; browser local storage on the web). Coins are earned only through in-game matches and level rewards and are used to unlock cues and emotes; they cannot be purchased, transferred, or exchanged for cash or goods. Clearing the mini-game cache or browser site data deletes local progress, and it cannot be restored through an account.</p>
+
+  <h2>2. WeChat Mini-Game Login and Content Safety</h2>
+  <p>When you use online match chat in the WeChat mini-game, the game calls the WeChat login API (wx.login) to obtain a temporary login code, which is used only to exchange for your WeChat openid. The openid is used solely to identify the source of chat messages and to call WeChat’s official content-security API (msgSecCheck) to review message content. It is not used to identify you, not used for profiling, not shared with third parties, and no personal profile is persistently stored in local saves or databases.</p>
+  <p>Text messages in room interactions pass through a local sensitive-word filter and WeChat content-security review before being sent; content that fails review is not broadcast to your opponent. The game provides “Mute opponent” and “Report” entries. Reports are used only for operations review of abusive interactions and do not send back the reported player’s personal information.</p>
+
+  <h2>3. Online Matches and Interaction</h2>
+  <p>When you choose an online match, the client connects to the room service over WebSocket and transmits only room code, seat, turn, shot parameters, match snapshots, pause, reconnect, win/loss, and chat text and emote interactions. The server keeps match state in memory and clears it when the room closes or the service restarts; chat content is not written to a database. To support reconnection, your device stores only the current room code and seat token, and by default the game only attempts to restore matches from the last 5 minutes; this data expires when you leave the room or the window passes.</p>
+  <p>Online matches are casual games between friends with no coin stakes. Chat history is shown only in the current match interface; the mute feature only controls what is displayed on your device and cannot recall messages already sent. Please do not send personal details, contact information, or any sensitive information in chat; minors should use interactive features under the guidance of a guardian.</p>
+
+  <h2>4. Web Analytics and Access Logs</h2>
+  <p>The official web version sends same-origin requests to record events such as opening the game, starting a match and breaking, level results, AI match outcomes, creating or joining a room, chat, and emotes. Requests include a random session identifier, a timestamp, and, where applicable, the mode, level, or difficulty; they never include chat content. The session identifier is stored in the current tab’s sessionStorage. Offline files and deployments on other domains do not send these analytics to the official site.</p>
+  <p>When you visit the web page or connect to the online service, the hosting provider may record your IP address, browser information, request path, and time in access logs; retention depends on the hosting provider’s configuration. For non-official deployments, please contact the respective operator for details.</p>
+
+  <h2>5. Contact and Your Rights</h2>
+  <p>If you have questions, comments, or complaints about this policy or the handling of personal information, please contact the operator through the “Feedback” entry in the WeChat mini-game or by email at <a href="mailto:pool-support@xingshuwen.com">pool-support@xingshuwen.com</a>. We will respond promptly after verification and can help you exercise rights such as access, correction, and deletion under applicable laws and regulations.</p>
+</body>
+</html>

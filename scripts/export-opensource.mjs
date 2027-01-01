@@ -11,7 +11,7 @@ if (fs.existsSync(target) && fs.readdirSync(target).length) {
   throw new Error('Export target must be empty. Existing files have not been changed.');
 }
 const files = [
-  'index.html', 'README.md', 'README.zh-CN.md', 'LICENSE', '启动游戏.bat', 'privacy.html',
+  'index.html', 'en/index.html', 'README.md', 'README.zh-CN.md', 'LICENSE', '启动游戏.bat', 'privacy.html', 'privacy-en.html',
   'manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'desktop/package.json', 'desktop/package-lock.json', 'desktop/main.js', 'desktop/preload.js',
   'desktop/README.md', 'desktop/scripts/prepare.mjs',

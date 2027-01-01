@@ -2260,9 +2260,12 @@ body:-webkit-full-screen .hud-bottom { bottom: max(48px, calc(env(safe-area-inse
 }
 .menu-btn:hover .menu-btn-arrow { background: rgba(220,185,105,0.28); transform: translateX(3px); }
 .menu-sub-actions {
-  display: grid !important; grid-template-columns: repeat(3, 1fr) !important;
+  display: grid !important; grid-template-columns: repeat(6, 1fr) !important;
   width: 100% !important; gap: 10px !important; margin-top: 12px !important;
 }
+/* 5 个副按钮：首行 3 个等宽（各占 2 列），次行 2 个平分整行（各占 3 列） */
+.menu-sub-actions button:nth-child(-n+3) { grid-column: span 2; }
+.menu-sub-actions button:nth-child(n+4) { grid-column: span 3; }
 .menu-sub-actions button {
   width: 100%; justify-content: center;
   padding: 10px 8px !important; font-size: 15px !important;
@@ -4660,4 +4663,54 @@ html[lang^="zh"] .dl-title { letter-spacing: 0.02em; }
 
 @media (max-width: 640px) and (max-height: 700px) {
   .menu-main { padding-top: 34px !important; }
+}
+
+/* -------- 制作与致谢 / 隐私政策 页面（复用 help-card 卡片） -------- */
+.info-grid {
+  max-width: 1320px; margin: 0 auto; position: relative; z-index: 1;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+.info-card p + p { margin-top: 10px; }
+.info-grid > .info-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.info-card .dl-github { font-size: 12px; margin-top: 6px; }
+.credit-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.credit-list li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
+  padding-top: 8px; border-top: 1px dashed rgba(230, 214, 180, 0.12);
+  font-size: 11px; line-height: 1.7; color: var(--muted);
+}
+.credit-list li:first-child { border-top: 0; padding-top: 0; }
+.credit-name { color: #f2ede2; font-weight: 600; }
+.credit-by { color: var(--dim); }
+.credit-list .dl-github { margin-top: 0; font-size: 11.5px; }
+.privacy-links {
+  max-width: 1320px; margin: 22px auto 0; position: relative; z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px;
+}
+.privacy-links .dl-github { margin-top: 0; }
+.privacy-updated {
+  max-width: 1320px; margin: 14px auto 0; position: relative; z-index: 1;
+  font-size: 11px; letter-spacing: .02em; color: rgba(210, 193, 160, .52);
+}
+@media (max-width: 760px) {
+  .info-grid { grid-template-columns: minmax(0, 1fr); }
+}
+body.touch-device .info-card { padding: 18px 18px 20px; }
+
+/* -------- 桌面短视口（5 个副按钮两行）：压缩纵向留白，保证首屏不裁切 -------- */
+@media (min-width: 981px) and (max-height: 780px) {
+  .menu-inner { padding-top: 16px !important; padding-bottom: 32px !important; }
+  .tagline { margin-bottom: 12px !important; }
+  .menu-actions { gap: 7px !important; }
+  .menu-sub-actions { margin-top: 8px !important; }
+  .menu-wallet { margin-top: 10px !important; padding-top: 8px !important; }
+  .menu-foot { bottom: 6px !important; }
+}
+@media (min-width: 981px) and (max-height: 740px) {
+  .menu-inner { padding-top: 12px !important; padding-bottom: 28px !important; }
+  .eyebrow { margin-bottom: 8px !important; }
+  .game-title { font-size: clamp(54px, 6.2vw, 92px) !important; }
+  .title-en { margin-top: 8px !important; }
+  .deco-rule { margin: 6px 0 8px !important; }
+  .menu-wallet { margin-top: 8px !important; padding-top: 6px !important; }
 }

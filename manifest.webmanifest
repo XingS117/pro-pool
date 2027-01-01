@@ -1,8 +1,8 @@
 {
-  "name": "一杆入袋 · PRO POOL",
-  "short_name": "一杆入袋",
-  "description": "真实物理 3D 八球台球：人机对战、同屏双人、联网双人（聊天与表情）、12 关闯关、10 支 3D 球杆，支持 6 种语言。",
-  "lang": "zh-CN",
+  "name": "PRO POOL · 一杆入袋",
+  "short_name": "PRO POOL",
+  "description": "Realistic 3D 8-ball pool in your browser: true spin, friction and collision physics, AI matches, pass & play, online multiplayer with chat & emotes, 12 challenge levels and 10 cues. 6 languages, desktop & mobile.",
+  "lang": "en",
   "dir": "ltr",
   "id": "./",
   "start_url": "./",

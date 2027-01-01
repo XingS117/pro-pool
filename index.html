@@ -11,6 +11,11 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="一杆入袋 · PRO POOL">
 <meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale:alternate" content="zh_TW">
+<meta property="og:locale:alternate" content="ja_JP">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta property="og:locale:alternate" content="es_ES">
 <meta property="og:url" content="https://www.xingshuwen.com/games/pool/">
 <meta property="og:image" content="https://www.xingshuwen.com/games/pool/og-cover-pool.png">
 <meta property="og:image:type" content="image/png">
@@ -24,6 +29,13 @@
 <meta name="author" content="文哥">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <link rel="canonical" href="https://www.xingshuwen.com/games/pool/">
+<link rel="alternate" hreflang="zh-CN" href="https://www.xingshuwen.com/games/pool/">
+<link rel="alternate" hreflang="zh-TW" href="https://www.xingshuwen.com/games/pool/?lang=zh-TW">
+<link rel="alternate" hreflang="en" href="https://www.xingshuwen.com/games/pool/en/">
+<link rel="alternate" hreflang="ja" href="https://www.xingshuwen.com/games/pool/?lang=ja">
+<link rel="alternate" hreflang="ko" href="https://www.xingshuwen.com/games/pool/?lang=ko">
+<link rel="alternate" hreflang="es" href="https://www.xingshuwen.com/games/pool/?lang=es">
+<link rel="alternate" hreflang="x-default" href="https://www.xingshuwen.com/games/pool/">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"一杆入袋 · PRO POOL","alternateName":"PRO POOL","url":"https://www.xingshuwen.com/games/pool/","description":"在线 3D 台球小游戏：自研物理引擎还原摩擦、旋转与碰撞，3D 立体球台与 10 支 3D 球杆；支持人机对战、同屏双人、联网双人（聊天与表情）、12 关闯关与球杆商店，支持中/英/日/韩/西 6 种语言，免下载、免注册，电脑与手机浏览器均可游玩。","genre":["Sports","Casual","Billiards"],"gamePlatform":"Web browser","applicationCategory":"GameApplication","operatingSystem":"Web","isAccessibleForFree":true,"inLanguage":["zh-CN","zh-TW","en","ja","ko","es"],"image":"https://www.xingshuwen.com/games/pool/og-cover-pool.png","keywords":"在线台球,3D台球,网页台球,台球小游戏,免下载台球,八球游戏,双人台球,联机台球,多语言","author":{"@type":"Person","name":"文哥","url":"https://www.xingshuwen.com/"},"publisher":{"@type":"Person","name":"文哥","url":"https://www.xingshuwen.com/"}}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Ccircle%20cx='32'%20cy='32'%20r='30'%20fill='%230d0f0d'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='28.5'%20fill='none'%20stroke='%23c8a45f'%20stroke-width='2'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='13'%20fill='%23f2ede2'/%3E%3Ctext%20x='32'%20y='38'%20text-anchor='middle'%20font-family='Georgia,serif'%20font-size='18'%20font-weight='700'%20fill='%2312100d'%3E8%3C/text%3E%3C/svg%3E">
 <title>在线台球小游戏 · 免下载八球对战（手机可玩）| 一杆入袋 PRO POOL</title>
@@ -42,7 +54,7 @@
   document.head.appendChild(link);
 })();
 </script>
-<link rel="stylesheet" href="css/style.css?v=20261206">
+<link rel="stylesheet" href="css/style.css?v=20270101">
 </head>
 <body>
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
@@ -350,6 +362,8 @@
             <button data-action="shop"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-shop"/></svg><span data-i18n="menu.shop">球杆商店</span></button>
             <button data-action="help"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-help"/></svg><span data-i18n="menu.help">操作说明</span></button>
             <button data-action="fullscreen"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-expand"/></svg><span data-i18n="menu.fullscreen">全屏模式</span></button>
+            <button data-action="credits"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-crown"/></svg><span data-i18n="menu.credits">制作与致谢</span></button>
+            <button data-action="privacy"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-lock"/></svg><span data-i18n="menu.privacy">隐私政策</span></button>
           </div>
 
           <div class="menu-wallet">
@@ -652,6 +666,74 @@
       </div>
     </section>
 
+    <section class="screen page-screen" id="screen-credits">
+      <div class="page-head">
+        <button class="back-btn" data-action="back" data-back-label="返回" data-i18n-attr="data-back-label:common.back"><span class="arrow-badge"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        <div><span class="page-kicker" data-i18n="credits.kicker">致谢</span><h2 data-i18n="credits.title">制作与致谢</h2></div>
+      </div>
+      <p class="page-lead" data-i18n="credits.lead">本游戏的音效采样、开源技术与所有参与者。</p>
+      <div class="info-grid">
+        <article class="help-card info-card">
+          <span class="help-index">01</span>
+          <h3 data-i18n="credits.audioTitle">音效采样</h3>
+          <p data-i18n="credits.audioNote">击球、碰撞、落袋与观众音效采样来自 Directory.Audio（Creative Commons），其余音效与界面视觉为本项目自制。</p>
+          <ul class="credit-list">
+            <li><span class="credit-name">Billiard Balls Hit</span><span class="credit-by">Yoo-toob-FX</span><a class="dl-github" href="https://directory.audio/sound-effects/sports/184-billiard-balls-hit" target="_blank" rel="noopener"><span data-i18n="credits.source">Directory.Audio 来源 ↗</span></a></li>
+            <li><span class="credit-name">Pool ball being hit into a pocket</span><span class="credit-by">freesman</span><a class="dl-github" href="https://directory.audio/sound-effects/sports/26409-pool-ball-being-hit-into-a-pocket" target="_blank" rel="noopener"><span data-i18n="credits.source">Directory.Audio 来源 ↗</span></a></li>
+            <li><span class="credit-name">Cue hitting the ball</span><span class="credit-by">Directory.Audio</span><a class="dl-github" href="https://directory.audio/sound-effects/sports/26104-cue-hitting-the-ball" target="_blank" rel="noopener"><span data-i18n="credits.source">Directory.Audio 来源 ↗</span></a></li>
+            <li><span class="credit-name">Crowd with shouts and applause</span><span class="credit-by">Directory.Audio</span><a class="dl-github" href="https://directory.audio/sound-effects/human/35183-crowd-with-shouts-and-applause" target="_blank" rel="noopener"><span data-i18n="credits.source">Directory.Audio 来源 ↗</span></a></li>
+          </ul>
+        </article>
+        <article class="help-card info-card">
+          <span class="help-index">02</span>
+          <h3 data-i18n="credits.techTitle">技术与开源</h3>
+          <p data-i18n-html="credits.techP">3D 渲染基于 <strong>Three.js</strong>（MIT）；桌面端基于 <strong>Electron</strong>（MIT）。物理引擎、AI、关卡与界面均为本项目原创，源代码以 MIT 许可开源。</p>
+          <p><a class="dl-github" href="https://github.com/XingS117/pro-pool" target="_blank" rel="noopener"><span data-i18n="credits.repo">GitHub · XingS117/pro-pool ↗</span></a></p>
+        </article>
+        <article class="help-card info-card">
+          <span class="help-index">03</span>
+          <h3 data-i18n="credits.thanksTitle">致谢</h3>
+          <p data-i18n="credits.thanksP">感谢每一位试玩、反馈与分享的朋友，也感谢所有为开源社区贡献工具与素材的创作者。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="screen page-screen" id="screen-privacy">
+      <div class="page-head">
+        <button class="back-btn" data-action="back" data-back-label="返回" data-i18n-attr="data-back-label:common.back"><span class="arrow-badge"><svg class="ico-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        <div><span class="page-kicker" data-i18n="privacy.kicker">隐私</span><h2 data-i18n="privacy.title">隐私政策</h2></div>
+      </div>
+      <p class="page-lead" data-i18n="privacy.lead">我们只保留让游戏正常运行所必需的数据：无广告、无账号、无第三方追踪。</p>
+      <div class="info-grid">
+        <article class="help-card info-card">
+          <span class="help-index">01</span>
+          <h3 data-i18n="privacy.c1.t">本地存档</h3>
+          <p data-i18n="privacy.c1.p">单人挑战、关卡、双人与球杆进度仅保存在本机浏览器（localStorage）；清除站点数据会删除本地进度，我们无法帮你找回。</p>
+        </article>
+        <article class="help-card info-card">
+          <span class="help-index">02</span>
+          <h3 data-i18n="privacy.c2.t">在线对战</h3>
+          <p data-i18n="privacy.c2.p">联机时只经中继服务器转发房间号、击球参数、对局状态与聊天/表情；对局数据保存在内存中，不写入数据库，不设金币输赢。</p>
+        </article>
+        <article class="help-card info-card">
+          <span class="help-index">03</span>
+          <h3 data-i18n="privacy.c3.t">统计与日志</h3>
+          <p data-i18n="privacy.c3.p">仅官方站点 www.xingshuwen.com 会收到同源匿名统计（不含聊天内容）；不加载广告或第三方追踪脚本，其他网站部署与离线版不发送统计。</p>
+        </article>
+        <article class="help-card info-card">
+          <span class="help-index">04</span>
+          <h3 data-i18n="privacy.c4.t">你的权利</h3>
+          <p data-i18n="privacy.c4.p">你可以随时通过邮件联系我们，行使查阅、更正或删除相关信息的权利。</p>
+        </article>
+      </div>
+      <div class="privacy-links">
+        <a class="dl-github" href="https://www.xingshuwen.com/games/pool/privacy.html" target="_blank" rel="noopener"><span data-i18n="privacy.fullZh">隐私政策全文（简体中文）↗</span></a>
+        <a class="dl-github" href="https://www.xingshuwen.com/games/pool/privacy-en.html" target="_blank" rel="noopener"><span data-i18n="privacy.fullEn">Privacy Policy (English) ↗</span></a>
+        <a class="dl-github" href="mailto:pool-support@xingshuwen.com">pool-support@xingshuwen.com</a>
+      </div>
+      <p class="privacy-updated" data-i18n="privacy.updated">最后更新：2026-12-26</p>
+    </section>
+
     <section class="screen modal-screen" id="screen-pause">
       <div class="modal narrow">
         <button type="button" class="lang-pill pause-lang-pill" id="btn-lang-pause" data-action="open-lang" aria-label="Language" data-i18n-attr="aria-label:lang.title">
@@ -780,7 +862,7 @@
 <script src="js/levels.js"></script>
 <script src="js/game.js"></script>
 <script src="js/net.js"></script>
-  <script src="js/main.js?v=20261206"></script>
+  <script src="js/main.js?v=20270101"></script>
 <script>
 /* PWA：仅在生产站点注册 Service Worker（本地测试与 file:// 不注册），提供离线缓存与「安装应用」能力 */
 (function () {

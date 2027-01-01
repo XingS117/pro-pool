@@ -47,6 +47,8 @@ STATE_JS = """() => {
     bih: g.ballInHand, freeSeat: g.freeBallSeat, reAdjust: !!g.ballReAdjust,
     charging: !!g.charging, power: +(g.power || 0).toFixed(4), aimAngle: g.aimAngle,
     cue: cue ? {x: cue.x, y: cue.y, active: !!cue.active} : null,
+    cueId: r.cue ? r.cue.id : null, localCueId: g.cue ? g.cue.id : null,
+    activeCueId: g.getState().activeCue ? g.getState().activeCue.id : null,
     remoteAim: ra ? {angle: ra.angle, target: ra.targetAngle, power: ra.power, charging: !!ra.charging,
                      bih: !!ra.ballInHand, dragging: !!ra.dragging, age: Date.now() - ra.updatedAt} : null,
     aim: {visible: !!r.aim.visible, isOpponent: !!r.aim.isOpponent, guide: r.aim.guide, angle: r.aim.angle,
@@ -62,6 +64,17 @@ STATE_JS = """() => {
 
 def st(page):
     return page.evaluate(STATE_JS)
+
+
+def hud(page):
+    return page.evaluate("""() => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        name: document.getElementById('cue-name').textContent,
+        shaft: cs.getPropertyValue('--cue-shaft').trim(),
+        butt: cs.getPropertyValue('--cue-butt').trim()
+      };
+    }""")
 
 
 def pct(power):
@@ -106,6 +119,11 @@ try:
         A = boot(ctx_pc)   # 桌面端：真实鼠标瞄准 / 蓄力 / 出杆
         B = boot(ctx_mob)  # 手机竖屏：等待方
 
+        # 双方装备不同球杆：A 枫木、B 神龙，验证等待方看到的是出杆方的球杆
+        A.evaluate("()=>{const g=window.__PROPOOL__.game;g.save.ownedCues.push('maple');g.equipCue('maple');}")
+        B.evaluate("()=>{const g=window.__PROPOOL__.game;g.save.ownedCues.push('dragon');g.equipCue('dragon');}")
+        check('双方装备不同球杆', A.evaluate("()=>window.__PROPOOL__.game.cue.id") == 'maple' and B.evaluate("()=>window.__PROPOOL__.game.cue.id") == 'dragon', (A.evaluate("()=>window.__PROPOOL__.game.cue.id"), B.evaluate("()=>window.__PROPOOL__.game.cue.id")))
+
         # ---------------- 建房 / 加入 ----------------
         A.click('[data-action="online"]')
         A.wait_for_timeout(250)
@@ -134,6 +152,10 @@ try:
         check('B 的提示与回合标签显示对手在瞄准', b0['hint'] == '对手正在瞄准球路…' and b0['turn'] == '对手瞄准中', (b0['hint'], b0['turn']))
         check('B 渲染态：对手瞄准可见、不画本机完整辅助线', b0['aim']['visible'] and b0['aim']['showCue'] and b0['aim']['guide'] is False and b0['aim']['illegal'] is None, b0['aim'])
         check('B 看到的瞄准角度等于 A 的真实角度', ang_diff(b0['remoteAim']['angle'], a0['aimAngle']) < 0.01, (b0['remoteAim']['angle'], a0['aimAngle']))
+        check('B 看到 A 正在使用 A 的枫木球杆瞄准（不是本机神龙球杆）', b0['cueId'] == 'maple' and b0['localCueId'] == 'dragon' and b0['activeCueId'] == 'maple', (b0['cueId'], b0['localCueId'], b0['activeCueId']))
+        B.wait_for_timeout(160)
+        bh0 = hud(B)
+        check('B 的 HUD 球杆卡与主题色同步为 A 的枫木球杆', bh0['name'] == '枫木猎手' and bh0['shaft'] == '#efd9b5' and bh0['butt'] == '#b87a3e', bh0)
 
         # ---------------- 2) A 真实鼠标移动瞄准 → B 实时跟随 ----------------
         cue = a0['cue']
@@ -150,6 +172,7 @@ try:
         check('B 收到新的瞄准方向', ang_diff(b1['remoteAim']['target'], expect1) < 0.03, b1['remoteAim'])
         check('B 的瞄准角度平滑收敛到 A 的真实角度', ang_diff(b1['remoteAim']['angle'], expect1) < 0.01, (b1['remoteAim']['angle'], expect1))
         check('B 渲染用的就是对手角度（不是本机旧角度）', abs(b1['aim']['angle'] - b1['remoteAim']['angle']) < 1e-9 and b1['aim']['isOpponent'], b1['aim'])
+        check('B 跟随瞄准时球杆仍为 A 的枫木球杆', b1['cueId'] == 'maple' and b1['localCueId'] == 'dragon', (b1['cueId'], b1['localCueId']))
         check('B 提示保持「对手正在瞄准球路…」/「对手瞄准中」', b1['hint'] == '对手正在瞄准球路…' and b1['turn'] == '对手瞄准中', (b1['hint'], b1['turn']))
         B.screenshot(path=os.path.join(SCRATCH, 'verify_aim_sync_waiting_aim.png'))
 
@@ -193,6 +216,7 @@ try:
         a6, b6 = st(A), st(B)
         check('直线开球合法且换手到座位 1', a6['active'] == 1 and b6['active'] == 1 and not a6['bih'] and not b6['bih'] and not b6['freeSeat'] >= 0, (a6['active'], b6['active'], a6['bih'], b6['bih'], b6['freeSeat']))
         check('B 轮到自己：提示切回本机操作、回合标签「你的回合」', b6['human'] and b6['turn'] == '你的回合' and '对手' not in b6['hint'] and '瞄准' in b6['hint'], (b6['turn'], b6['hint']))
+        check('B 轮到自己后恢复渲染本机神龙球杆', b6['cueId'] == 'dragon' and b6['localCueId'] == 'dragon', (b6['cueId'], b6['localCueId']))
         try:
             wait_remote(A, 'ra.active')
         except Exception:
@@ -202,6 +226,11 @@ try:
         check('A 轮到等待：不再显示本机出杆提示', (not a7['human']) and '移动鼠标瞄准' not in a7['hint'] and '按住左键' not in a7['hint'], a7['hint'])
         check('A 看到对手 B 已在瞄准（状态实时反方向同步）', a7['remoteAim'] is not None and a7['aim']['visible'] and a7['aim']['isOpponent'] and a7['hint'] == '对手正在瞄准球路…' and a7['turn'] == '对手瞄准中', (a7['hint'], a7['turn'], a7['remoteAim']))
         check('A 看到的瞄准角度等于 B 的真实角度', a7['remoteAim'] is not None and ang_diff(a7['remoteAim']['angle'], b6['aimAngle']) < 0.01, (a7['remoteAim'] and a7['remoteAim']['angle'], b6['aimAngle']))
+        check('A 看到 B 正在使用 B 的神龙球杆瞄准（不是本机枫木球杆）', a7['cueId'] == 'dragon' and a7['localCueId'] == 'maple' and a7['activeCueId'] == 'dragon', (a7['cueId'], a7['localCueId'], a7['activeCueId']))
+        ah = hud(A)
+        check('A 的 HUD 球杆卡与主题色同步为 B 的神龙球杆', ah['name'] == '神龙球杆' and ah['shaft'] == '#24221b' and ah['butt'] == '#1a1d20', ah)
+        bh6 = hud(B)
+        check('B 自己回合 HUD 恢复本机神龙球杆', bh6['name'] == '神龙球杆' and bh6['shaft'] == '#24221b', bh6)
 
         # ---------------- 5) B 瞄准 / 蓄力 / 取消蓄力 / 出杆 → A 实时看到每一步 ----------------
         target2 = math.atan2(-0.30, 0.35)

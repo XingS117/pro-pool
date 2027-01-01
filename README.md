@@ -182,6 +182,7 @@ js/game.js            rules, turns, fouls, scoring, online state hooks
 js/main.js            input, UI wiring, i18n live updates, loop
 js/net.js + server/   multiplayer client and WebSocket room service
 manifest.webmanifest, sw.js, icon-*.png, apple-touch-icon.png   PWA install + offline service worker
+en/index.html         static English landing page (English meta/OG, embeds ../?lang=en); privacy-en.html is the English policy
 desktop/              Electron shell for Windows / macOS / Linux installers (see desktop/README.md)
 .github/workflows/    Pages deploy + desktop installer builds (Windows · macOS · Linux)
 scripts/              single-file build, minigame build, open-source export
@@ -192,7 +193,7 @@ wechat-minigame/      WeChat Mini Game runtime (kept in the full development rep
 
 ## Deploy your own copy
 
-Solo, puzzle, pass & play, 3D and all six languages run from a static host or `file://` — no backend required. For online play, proxy same-origin `/pool-ws/` to the matching Node.js service (`server/pool-ws.mjs`). See [deployment](docs/DEPLOY.md) and the [web privacy notice](privacy.html).
+Solo, puzzle, pass & play, 3D and all six languages run from a static host or `file://` — no backend required. For online play, proxy same-origin `/pool-ws/` to the matching Node.js service (`server/pool-ws.mjs`). See [deployment](docs/DEPLOY.md), the [web privacy notice](privacy.html) and the [English privacy policy](privacy-en.html).
 
 ```html
 <iframe src="/games/pool/index.html" allow="fullscreen" style="width:100%;height:100vh;border:0"></iframe>
