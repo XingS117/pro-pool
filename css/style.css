@@ -4001,7 +4001,7 @@ html:not([lang^="zh"]) .break-foul-msg {
 
 /* ==========================================================================
    站内下载页（#screen-download）—— 与游戏本体统一的黑曜祖母绿 + 鎏金桌面工作室质感
-   复用游戏已有的应用图标（icon-512）与主页聚光灯球台视觉（Pool.ASSETS.heroBg）
+   复用游戏的应用图标（皇冠 8 号球）与主页聚光灯球台视觉（Pool.ASSETS.heroBg）
    ========================================================================== */
 #screen-download {
   padding: 0;
@@ -4110,7 +4110,7 @@ html:not([lang^="zh"]) .break-foul-msg {
   flex: 0 0 72px;
   border-radius: 18px;
   overflow: hidden;
-  background: #144d35;
+  background: #0a120c;
   border: 1px solid rgba(232, 205, 142, 0.44);
   box-shadow:
     0 18px 38px rgba(0, 0, 0, 0.56),

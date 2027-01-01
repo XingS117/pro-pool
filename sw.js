@@ -2,7 +2,7 @@
  * 策略：导航请求「网络优先、离线回退缓存」，保证联网时总能拿到最新构建；
  *       同作用域静态资源「缓存优先」；在线对战 WebSocket 与外部请求不拦截。 */
 
-const VERSION = '1.3.0-r2';
+const VERSION = '1.3.0-r3';
 const CACHE = 'pro-pool-v' + VERSION;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 

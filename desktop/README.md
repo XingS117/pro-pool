@@ -57,7 +57,7 @@ npm run dist:mac     # macOS: dmg + zip for x64 and arm64 (must run on macOS)
   `PRO_POOL_WS_URL` environment variable) because `js/net.js` would otherwise default to the local
   dev server `ws://127.0.0.1:8787` for `file://` pages.
 - `scripts/prepare.mjs` — copies `dist/pro-pool.html` into `desktop/web/` before packaging.
-- `build/icon.{png,ico,icns}` — app icon generated from the WeChat Mini Game 512×512 icon.
+- `build/icon.{png,ico,icns}` — app icon matching the crowned 8-ball logo.
 - Uninstalling keeps save data (`deleteAppDataOnUninstall: false`); delete
   `%APPDATA%/pro-pool-desktop` (Windows) or `~/Library/Application Support/pro-pool-desktop`
   (macOS) / `~/.config/pro-pool-desktop` (Linux) to reset saves.
