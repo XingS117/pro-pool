@@ -172,7 +172,7 @@ try {
   });
   await new Promise(r => mockWx.listen(0, '127.0.0.1', r));
   const wxPort = mockWx.address().port;
-  const wxSrv = await startLocalWS({ WX_APPID: 'wxc7a231a0939ab1ea', WX_APPSECRET: 'test-secret', WX_API_BASE: `http://127.0.0.1:${wxPort}` });
+  const wxSrv = await startLocalWS({ WX_APPID: 'wx-test-appid', WX_APPSECRET: 'test-secret', WX_API_BASE: `http://127.0.0.1:${wxPort}` });
   const open2 = () => new Promise((res, rej) => {
     const ws = new WebSocket(wxSrv.url);
     const inbox = [], waiters = [];

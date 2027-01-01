@@ -8,7 +8,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.POOL_WS_PORT || 8787);
 const HOST = process.env.POOL_WS_HOST || '127.0.0.1';
-const WX_APPID = process.env.WX_APPID || 'wxc7a231a0939ab1ea';
+const WX_APPID = process.env.WX_APPID || '';
 const WX_APPSECRET = process.env.WX_APPSECRET || '';
 const WX_API_BASE = (process.env.WX_API_BASE || 'https://api.weixin.qq.com').replace(/\/+$/, '');
 const WX_SEC_ENABLED = !!(WX_APPID && WX_APPSECRET);
