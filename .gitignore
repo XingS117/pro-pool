@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tests/*.png
+tests/*.jpg
+tests/final/
+__pycache__/
+*.key
+*.pem
