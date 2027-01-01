@@ -1,6 +1,6 @@
 # 一杆入袋 · PRO POOL
 
-[![Play Online](https://img.shields.io/badge/▶_Play_Online-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
+[![Play Online](https://img.shields.io/badge/▶_Play_Online-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/?utm_source=github)
 [![Download](https://img.shields.io/badge/⬇_Download-Win_·_Mac_·_Linux_·_APK-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-table--cues)
@@ -17,9 +17,10 @@
 
 ## ▶ Play it now
 
-**<https://xingshuwen.com/games/pool/>** — free, instant, desktop & mobile. No install, no signup.
+**<https://xingshuwen.com/games/pool/?utm_source=github>** — free, instant, desktop & mobile. No install, no signup.
 
 - Static mirror (solo, pass & play, puzzle, shop, 3D): **<https://xings117.github.io/pro-pool/>**
+- itch.io (solo, pass & play, puzzle, shop, 3D): **<https://xings117.itch.io/pro-pool>**
 - Languages: open the site with `?lang=en` · `zh-CN` · `zh-TW` · `ja` · `ko` · `es`, or switch anytime from the language button in the menu / pause panel.
 
 ## ⬇ Download & install
@@ -32,7 +33,7 @@ Prebuilt packages are attached to the **[GitHub Releases page](https://github.co
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage` (portable) · `PRO-POOL-1.3.0-linux-amd64.deb` | `chmod +x` the AppImage, or `sudo apt install ./PRO-POOL-*.deb` |
 | **macOS** 11+ · Intel & Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg` (plus `.zip`) | Apple Silicon → `arm64`, Intel → `x64`. Built by GitHub Actions (the [`desktop-build` workflow](.github/workflows/desktop-build.yml)); unsigned — right-click the app → *Open* on first launch |
 | **Android** 7.0+ | `PRO-POOL-1.3.0-android.apk` | Signed release APK built via Capacitor & GitHub Actions (the [`android-build` workflow](.github/workflows/android-build.yml)). Tap to install on Android phones/tablets (allow installing from your browser/files app if prompted) |
-| **iPhone · iPad · HarmonyOS · PWA** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/> → **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*; **Chrome / Edge**: menu → *Install app*. Adds a home-screen icon, standalone window and offline play. |
+| **iPhone · iPad · HarmonyOS · PWA** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/?utm_source=github> → **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*; **Chrome / Edge**: menu → *Install app*. Adds a home-screen icon, standalone window and offline play. |
 
 - **Self-signed / unsigned packages** (no commercial EV/Apple/store signing): on Windows choose *More info → Run anyway*; on macOS right-click the app → *Open* (or `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`); on Android tap *Install anyway* if Play Protect / system installer asks about apps outside Google Play.
 - Desktop source & scripts: [`desktop/README.md`](desktop/README.md) · Android APK source & scripts: [`mobile/README.md`](mobile/README.md).
@@ -111,7 +112,7 @@ Prebuilt packages are attached to the **[GitHub Releases page](https://github.co
 
 | Goal | Command / action |
 |---|---|
-| Play online | open **<https://xingshuwen.com/games/pool/>** |
+| Play online | open **<https://xingshuwen.com/games/pool/?utm_source=github>** |
 | Install desktop app | download from **[GitHub Releases](https://github.com/XingS117/pro-pool/releases/latest)** (Windows / Linux / macOS) |
 | Install on a phone | open the site → *Install app* / *Add to Home Screen* (Android · iOS · HarmonyOS) |
 | Play locally | double-click `index.html` (or `启动游戏.bat` on Windows) |

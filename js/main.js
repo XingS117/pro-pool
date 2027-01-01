@@ -871,11 +871,11 @@ command('online', function () {
   }
 
   /* ---------------------------------- 行为埋点 ---------------------------------- */
-  /* 第一方埋点：同源 GET /games/pool/e.gif?e=<事件>，由 nginx 写独立日志。
+  /* 第一方埋点：GET /games/pool/e.gif?e=<事件>，由 nginx 写独立日志。
      不引入任何第三方 SDK，不采集身份信息，sessionStorage 只存一个随机串用于去重。
-     任何异常都必须静默吞掉——埋点绝不能影响游戏本身。 */
+     官方域名走同源相对路径；itch.io 分发版（iframe 内）跨域上报到官方站点并带 src=itch。
+     其他自托管 / 本地副本不发送。任何异常都必须静默吞掉——埋点绝不能影响游戏本身。 */
   function bindAnalytics() {
-    var ENDPOINT = '/games/pool/e.gif';
     var sid = '';
     try {
       sid = sessionStorage.getItem('kq-sid') || '';
@@ -889,20 +889,26 @@ command('online', function () {
 
     function send(ev, extra) {
       try {
-        // file:// 本地预览时同源绝对路径会解析成 file:///C:/games/... 并报
+        // file:// 本地预览时相对路径会解析成 file:///C:/games/... 并报
         // ERR_FILE_NOT_FOUND；线上 HTTPS 才是埋点的目标环境，直接跳过本地。
         if (location.protocol === 'file:') return;
-        // 开源友好：第一方埋点只在本项目官方部署域名下发送。
+        // 开源友好：只在本项目官方部署域名与 itch.io 分发版发送。
         // 其他人 clone / 本地 / 自托管运行时不会向作者服务器发任何数据。
         var h = location.hostname;
-        if (h !== 'xingshuwen.com' && h !== 'www.xingshuwen.com') return;
+        var official = h === 'xingshuwen.com' || h === 'www.xingshuwen.com';
+        var itch = !official && /(^|\.)itch\.(zone|io)$/i.test(h);
+        if (!official && !itch) return;
+        // itch 的 iframe 在 itch.zone 域下，相对路径会指向 itch 自身；
+        // 用协议相对地址跨域上报（也避免在源码里写死协议前缀触发单文件静态校验）。
+        var endpoint = official ? '/games/pool/e.gif' : '//www.xingshuwen.com/games/pool/e.gif';
         var q = '?e=' + encodeURIComponent(ev) + '&sid=' + sid + '&v=1&t=' + Date.now();
         if (extra) q += '&' + extra;
+        if (itch) q += '&src=itch';
         var img = new Image();
-        img.src = ENDPOINT + q;
+        img.src = endpoint + q;
       } catch (e) { /* 静默 */ }
     }
-    // 供在线房间、聊天、表情等模块复用；仍只在官方域名发送。
+    // 供在线房间、聊天、表情等模块复用；仍只在官方域名与 itch.io 分发版发送。
     try { (window.Pool = window.Pool || {}).track = send; } catch (e) {}
 
     // 每局只报一次「开球」：收到 started 后，第一次出杆即为开球

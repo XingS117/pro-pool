@@ -26,7 +26,7 @@ The file inlines its CSS and JS. Offline modes also work directly from disk (`fi
 
 ### Optional PWA (installable / offline on phones)
 
-To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` and `apple-touch-icon.png` (repository root) next to `index.html`. The page registers the service worker only on `xingshuwen.com` and `*.github.io` hosts — adjust the host check in `index.html` if you self-host elsewhere. Serve `.webmanifest` as `application/manifest+json` and `sw.js` with `Cache-Control: no-cache` (the worker itself is network-first for HTML, cache-first for the app shell; bump `VERSION` in `sw.js` whenever shell assets change — currently `1.3.0-r4`).
+To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanifest`, `sw.js`, `icon-192.png`, `icon-512.png` and `apple-touch-icon.png` (repository root) next to `index.html`. The page registers the service worker only on `xingshuwen.com` and `*.github.io` hosts — adjust the host check in `index.html` if you self-host elsewhere. Serve `.webmanifest` as `application/manifest+json` and `sw.js` with `Cache-Control: no-cache` (the worker itself is network-first for HTML, cache-first for the app shell; bump `VERSION` in `sw.js` whenever shell assets change — currently `1.3.0-r5`).
 
 ### Desktop installers
 
@@ -51,8 +51,9 @@ modes need no backend or database.
   (`allow="fullscreen"`).
 - Progress (coins/stars/owned cues) is stored in `localStorage` under a single key;
   it is per-origin and never leaves the browser.
-- The optional first-party analytics beacon only fires when the page is served from
-  the author's own domain; self-hosted and local copies do not send these analytics.
+- The optional first-party analytics beacon fires on the author's own domain
+  (same-origin) and in the itch.io distribution (cross-origin to www.xingshuwen.com
+  with `src=itch`); self-hosted and local copies do not send these analytics.
 
 ## Embedding in a page
 

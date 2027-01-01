@@ -1,6 +1,6 @@
 # 一杆入袋 · PRO POOL
 
-[![在线试玩](https://img.shields.io/badge/▶_在线试玩-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
+[![在线试玩](https://img.shields.io/badge/▶_在线试玩-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/?utm_source=github)
 [![下载安装包](https://img.shields.io/badge/⬇_下载安装包-Win_·_Mac_·_Linux_·_APK-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![许可证: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-球台与球杆)
@@ -17,9 +17,10 @@
 
 ## ▶ 立即试玩
 
-**<https://xingshuwen.com/games/pool/>** —— 免费、即开即玩，桌面与手机均可，无需安装、无需注册。
+**<https://xingshuwen.com/games/pool/?utm_source=github>** —— 免费、即开即玩，桌面与手机均可，无需安装、无需注册。
 
 - 静态镜像（单人挑战、双人对战、关卡、商店与 3D）：**<https://xings117.github.io/pro-pool/>**
+- itch.io（单人挑战、双人对战、关卡、商店与 3D）：**<https://xings117.itch.io/pro-pool>**
 - 多语言：在网址后加上 `?lang=en` · `zh-CN` · `zh-TW` · `ja` · `ko` · `es`，或随时在主菜单 / 暂停面板的语言按钮中切换。
 
 ## ⬇ 下载与安装
@@ -32,7 +33,7 @@
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage`（便携）· `PRO-POOL-1.3.0-linux-amd64.deb` | AppImage `chmod +x` 后直接运行；deb 用 `sudo apt install ./PRO-POOL-*.deb` |
 | **macOS** 11+ · Intel 与 Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg`（另有 `.zip`） | 苹果芯片选 `arm64`，Intel 选 `x64`。由 GitHub Actions（[`desktop-build` 工作流](.github/workflows/desktop-build.yml)）构建；未签名，首次打开请右键 App →「打开」 |
 | **Android** 7.0+ | `PRO-POOL-1.3.0-android.apk` | 基于 Capacitor 与 GitHub Actions（[`android-build` 工作流](.github/workflows/android-build.yml)）构建并签名；安卓手机 / 平板下载后直接点击安装即可（首次安装外部来源应用需允许浏览器/文件管理器安装） |
-| **苹果手机 · 鸿蒙手机 · PWA** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/> → **iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」；**Chrome / Edge**：菜单 →「安装应用」。会得到桌面图标、独立窗口，并支持离线游玩。 |
+| **苹果手机 · 鸿蒙手机 · PWA** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/?utm_source=github> → **iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」；**Chrome / Edge**：菜单 →「安装应用」。会得到桌面图标、独立窗口，并支持离线游玩。 |
 
 - **自签名 / 未上架应用商店提示**：Windows 若弹出 SmartScreen，点「更多信息 → 仍要运行」；macOS 首次打开请右键 App →「打开」（或执行 `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`）；Android 安装非应用商店 APK 时如提示安全校验，选「仍要安装 / 继续安装」即可。
 - 桌面壳源码见 [`desktop/README.md`](desktop/README.md) · Android APK 工程与构建见 [`mobile/README.md`](mobile/README.md)。
@@ -111,7 +112,7 @@
 
 | 目标 | 命令 / 操作 |
 |---|---|
-| 在线玩 | 打开 **<https://xingshuwen.com/games/pool/>** |
+| 在线玩 | 打开 **<https://xingshuwen.com/games/pool/?utm_source=github>** |
 | 安装桌面版 | 到 **[GitHub Releases](https://github.com/XingS117/pro-pool/releases/latest)** 下载（Windows / Linux / macOS） |
 | 安装到手机 | 打开网页 →「安装应用 / 添加到主屏幕」（安卓 · iOS · 鸿蒙） |
 | 本地玩 | 双击 `index.html`（Windows 可用 `启动游戏.bat`） |
