@@ -1,0 +1,19 @@
+{
+  "name": "pro-pool-mobile",
+  "version": "1.3.0",
+  "description": "一杆入袋 · PRO POOL — real-physics 3D 8-ball pool, mobile edition (Capacitor Android)",
+  "private": true,
+  "homepage": "https://www.xingshuwen.com/games/pool/",
+  "license": "MIT",
+  "scripts": {
+    "prepare:web": "node scripts/prepare.mjs",
+    "sync:android": "npm run prepare:web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.7.2",
+    "@capacitor/android": "8.7.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2"
+  }
+}

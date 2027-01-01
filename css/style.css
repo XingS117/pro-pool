@@ -4644,6 +4644,8 @@ html[lang^="zh"] .dl-title { letter-spacing: 0.02em; }
   .dl-section-head { margin-bottom: 14px; }
   .dl-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .dl-card { padding: 16px; border-radius: 13px; gap: 12px; }
+  .dl-card-mobile .dl-links { width: 100%; }
+  .dl-card-mobile .dl-chip { flex: 1 0 auto; }
   .dl-foot { margin-top: 22px; padding-top: 18px; }
 }
 @media (max-height: 620px) and (min-width: 721px) {

@@ -1,7 +1,7 @@
 # 一杆入袋 · PRO POOL
 
 [![Play Online](https://img.shields.io/badge/▶_Play_Online-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
-[![Download](https://img.shields.io/badge/⬇_Download-Windows_·_macOS_·_Linux-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
+[![Download](https://img.shields.io/badge/⬇_Download-Win_·_Mac_·_Linux_·_APK-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-table--cues)
 [![i18n](https://img.shields.io/badge/i18n-6_languages-e3a33d)](#six-languages)
@@ -31,10 +31,11 @@ Prebuilt packages are attached to the **[GitHub Releases page](https://github.co
 | **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe` (installer: desktop + Start Menu shortcuts) · `PRO-POOL-1.3.0-win-x64-Portable.exe` (single-file portable) | Verified: silent install, launch, 3D renderer, uninstall |
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage` (portable) · `PRO-POOL-1.3.0-linux-amd64.deb` | `chmod +x` the AppImage, or `sudo apt install ./PRO-POOL-*.deb` |
 | **macOS** 11+ · Intel & Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg` (plus `.zip`) | Apple Silicon → `arm64`, Intel → `x64`. Built by GitHub Actions (the [`desktop-build` workflow](.github/workflows/desktop-build.yml)); unsigned — right-click the app → *Open* on first launch |
-| **Android · iPhone · HarmonyOS** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/> → **Chrome / Edge (Android, desktop)**: menu → *Install app* / *Add to Home screen*; **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*. Adds a home-screen icon, standalone window and offline play. |
+| **Android** 7.0+ | `PRO-POOL-1.3.0-android.apk` | Signed release APK built via Capacitor & GitHub Actions (the [`android-build` workflow](.github/workflows/android-build.yml)). Tap to install on Android phones/tablets (allow installing from your browser/files app if prompted) |
+| **iPhone · iPad · HarmonyOS · PWA** | Install as an app (PWA) — no store needed | Open <https://xingshuwen.com/games/pool/> → **Safari (iOS)**: Share → *Add to Home Screen*; **Huawei browser (HarmonyOS)**: *Add to Home screen*; **Chrome / Edge**: menu → *Install app*. Adds a home-screen icon, standalone window and offline play. |
 
-- **Desktop builds are unsigned** (no code-signing certificate): on Windows choose *More info → Run anyway* if SmartScreen appears; on macOS right-click the app → *Open* (or `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`).
-- Desktop source, build scripts and per-platform details: [`desktop/README.md`](desktop/README.md).
+- **Self-signed / unsigned packages** (no commercial EV/Apple/store signing): on Windows choose *More info → Run anyway*; on macOS right-click the app → *Open* (or `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`); on Android tap *Install anyway* if Play Protect / system installer asks about apps outside Google Play.
+- Desktop source & scripts: [`desktop/README.md`](desktop/README.md) · Android APK source & scripts: [`mobile/README.md`](mobile/README.md).
 
 ## What's new in 1.3.0
 
@@ -184,7 +185,8 @@ js/net.js + server/   multiplayer client and WebSocket room service
 manifest.webmanifest, sw.js, icon-*.png, apple-touch-icon.png   PWA install + offline service worker
 en/index.html         static English landing page (English meta/OG, embeds ../?lang=en); privacy-en.html is the English policy
 desktop/              Electron shell for Windows / macOS / Linux installers (see desktop/README.md)
-.github/workflows/    Pages deploy + desktop installer builds (Windows · macOS · Linux)
+mobile/               Capacitor Android project for PRO-POOL-*.apk (see mobile/README.md)
+.github/workflows/    Pages deploy + desktop installers + Android APK builds
 scripts/              single-file build, minigame build, open-source export
 tests/                Node + Playwright suites (web + minigame)
 docs/                 deploy guide, credits, screenshots, assets

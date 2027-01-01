@@ -1,0 +1,115 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to upload the APK to (e.g. v1.3.0); leave empty to only build artifacts'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: ubuntu-latest (Android APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK licenses
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_ROOT/licenses"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+
+      - name: Build single-file web app
+        run: node scripts/build-standalone.mjs
+
+      - name: Sync Capacitor Android project
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run sync:android
+
+      - name: Prepare release signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Missing Android signing secrets (ANDROID_KEYSTORE_BASE64 / PASSWORD / ALIAS / KEY_PASSWORD)."
+            exit 1
+          fi
+          KS_FILE="$RUNNER_TEMP/pro-pool-release.p12"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
+          keytool -list -keystore "$KS_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "PRO_POOL_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+          echo "PRO_POOL_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "PRO_POOL_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "PRO_POOL_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        working-directory: mobile/android
+        run: |
+          tr -d '\r' < gradlew > gradlew.lf && mv gradlew.lf gradlew
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature & stage release asset
+        shell: bash
+        run: |
+          APK_IN="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          [ -f "$APK_IN" ] || { echo "::error::Missing $APK_IN"; exit 1; }
+          VER="$(node -e "console.log(require('./mobile/package.json').version)")"
+          OUT="mobile/release/PRO-POOL-${VER}-android.apk"
+          mkdir -p mobile/release
+          cp "$APK_IN" "$OUT"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs "$OUT"
+          else
+            keytool -printcert -jarfile "$OUT" | head -n 20
+          fi
+          ls -lh "$OUT"
+          sha256sum "$OUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pro-pool-android-apk
+          path: mobile/release/*.apk
+          if-no-files-found: error
+
+      - name: Attach APK to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PRO POOL ${TAG#android-}" --generate-notes
+          for f in mobile/release/*.apk; do
+            [ -f "$f" ] && gh release upload "$TAG" "$f" --clobber
+          done

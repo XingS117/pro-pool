@@ -32,6 +32,10 @@ To let visitors "Add to Home Screen" / "Install app", publish `manifest.webmanif
 
 `desktop/` wraps the single-file build in an Electron shell for Windows (NSIS installer + portable), Linux (AppImage + deb) and macOS (dmg/zip, built on macOS). See `desktop/README.md` and `.github/workflows/desktop-build.yml`.
 
+### Android APK
+
+`mobile/` wraps the single-file build with Capacitor (`mobile/android/`) into a signed release APK (`PRO-POOL-<version>-android.apk`) that connects online play to `wss://www.xingshuwen.com/pool-ws/`. See `mobile/README.md` and `.github/workflows/android-build.yml`.
+
 ## Option B — source tree
 
 For an unbundled site, copy only `index.html`, `en/index.html`, `privacy.html`,

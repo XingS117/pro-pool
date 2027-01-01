@@ -1,7 +1,7 @@
 # 一杆入袋 · PRO POOL
 
 [![在线试玩](https://img.shields.io/badge/▶_在线试玩-xingshuwen.com-2ea44f?style=for-the-badge)](https://xingshuwen.com/games/pool/)
-[![下载安装包](https://img.shields.io/badge/⬇_下载安装包-Windows_·_macOS_·_Linux-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
+[![下载安装包](https://img.shields.io/badge/⬇_下载安装包-Win_·_Mac_·_Linux_·_APK-8957e5?style=for-the-badge)](https://github.com/XingS117/pro-pool/releases/latest)
 [![许可证: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![3D WebGL2](https://img.shields.io/badge/3D-WebGL2_·_Three.js-7b5cff)](#3d-球台与球杆)
 [![多语言](https://img.shields.io/badge/多语言-6_种语言-e3a33d)](#六种语言)
@@ -31,10 +31,11 @@
 | **Windows** 10/11 · x64 | `PRO-POOL-1.3.0-win-x64-Setup.exe`（安装版：桌面 + 开始菜单快捷方式）· `PRO-POOL-1.3.0-win-x64-Portable.exe`（免安装便携版） | 已验证：静默安装、启动、3D 渲染、卸载 |
 | **Linux** · x64 | `PRO-POOL-1.3.0-linux-x86_64.AppImage`（便携）· `PRO-POOL-1.3.0-linux-amd64.deb` | AppImage `chmod +x` 后直接运行；deb 用 `sudo apt install ./PRO-POOL-*.deb` |
 | **macOS** 11+ · Intel 与 Apple Silicon | `PRO-POOL-1.3.0-mac-x64.dmg` / `PRO-POOL-1.3.0-mac-arm64.dmg`（另有 `.zip`） | 苹果芯片选 `arm64`，Intel 选 `x64`。由 GitHub Actions（[`desktop-build` 工作流](.github/workflows/desktop-build.yml)）构建；未签名，首次打开请右键 App →「打开」 |
-| **安卓 · 苹果手机 · 鸿蒙手机** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/> → **Chrome / Edge**：菜单 →「安装应用 / 添加到主屏幕」；**iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」。会得到桌面图标、独立窗口，并支持离线游玩。 |
+| **Android** 7.0+ | `PRO-POOL-1.3.0-android.apk` | 基于 Capacitor 与 GitHub Actions（[`android-build` 工作流](.github/workflows/android-build.yml)）构建并签名；安卓手机 / 平板下载后直接点击安装即可（首次安装外部来源应用需允许浏览器/文件管理器安装） |
+| **苹果手机 · 鸿蒙手机 · PWA** | 免商店「安装为应用」（PWA） | 打开 <https://xingshuwen.com/games/pool/> → **iPhone / iPad Safari**：分享 →「添加到主屏幕」；**华为浏览器（鸿蒙）**：「添加至桌面」；**Chrome / Edge**：菜单 →「安装应用」。会得到桌面图标、独立窗口，并支持离线游玩。 |
 
-- **桌面安装包未做代码签名**（没有购买代码签名证书）：Windows 若弹出 SmartScreen，点「更多信息 → 仍要运行」；macOS 首次打开请右键 App →「打开」（或执行 `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`）。
-- 桌面壳源码、构建脚本与各平台细节见 [`desktop/README.md`](desktop/README.md)。
+- **自签名 / 未上架应用商店提示**：Windows 若弹出 SmartScreen，点「更多信息 → 仍要运行」；macOS 首次打开请右键 App →「打开」（或执行 `xattr -dr com.apple.quarantine "/Applications/PRO POOL.app"`）；Android 安装非应用商店 APK 时如提示安全校验，选「仍要安装 / 继续安装」即可。
+- 桌面壳源码见 [`desktop/README.md`](desktop/README.md) · Android APK 工程与构建见 [`mobile/README.md`](mobile/README.md)。
 
 ## 1.3.0 新特性
 
@@ -184,7 +185,8 @@ js/net.js + server/   联机客户端与 WebSocket 房间服务
 manifest.webmanifest、sw.js、icon-*.png、apple-touch-icon.png   PWA 安装与离线 Service Worker
 en/index.html         英文静态入口页（英文标题 / OG，内嵌 ../?lang=en）；privacy-en.html 为英文隐私政策
 desktop/              Electron 外壳：Windows / macOS / Linux 安装包（见 desktop/README.md）
-.github/workflows/    Pages 部署 + 桌面安装包构建（Windows · macOS · Linux）
+mobile/               Capacitor Android 工程：产出 PRO-POOL-*.apk（见 mobile/README.md）
+.github/workflows/    Pages 部署 + 桌面安装包构建 + Android APK 构建
 scripts/              单文件构建、小游戏构建、开源导出
 tests/                Node + Playwright 套件（网页 + 小游戏）
 docs/                 部署指南、署名、截图、素材
